@@ -1,0 +1,21 @@
+{
+  "name": "@nova/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./errors": "./src/errors/api-error.ts",
+    "./error-codes": "./src/errors/error-codes.ts",
+    "./constants": "./src/constants/index.ts",
+    "./contracts/*": "./src/contracts/*.ts",
+    "./dto/*": "./src/dto/*.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "test": "vitest run --passWithNoTests"
+  }
+}

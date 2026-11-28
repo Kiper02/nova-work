@@ -1,0 +1,8 @@
+packages:
+  - 'apps/backend'
+  - 'apps/web'
+  - 'apps/mobile'
+  - 'packages/shared'
+
+allowBuilds:
+  esbuild: true

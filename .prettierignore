@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.specify
+.opencode
+dist
+**/dist
+coverage
+**/coverage
+.turbo
+**/.turbo
+.next
+.expo
+pnpm-lock.yaml
+package-lock.json
+**/*.md

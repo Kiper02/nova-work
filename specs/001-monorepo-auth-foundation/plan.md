@@ -3,7 +3,8 @@
 **Branch**: `001-monorepo-auth-foundation` | **Date**: 2026-11-28 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/001-monorepo-auth-foundation/spec.md`,
-amended with TypeORM, localized typed errors, payments and FSD client rules.
+amended with TypeORM, localized typed errors, payments, FSD clients, Unit of
+Work, selective caching and shared form validation rules.
 
 ## Summary
 
@@ -99,60 +100,44 @@ specs/001-monorepo-auth-foundation/
 
 ```text
 apps/backend/src/
-├── main.ts
+├── Core/
+│   ├── Domain/
+│   │   ├── Shared/{Entities/,Enums/,Events/,Exceptions/,Services/}
+│   │   ├── User/{Entities/,Repositories/}
+│   │   ├── Auth/{Entities/}
+│   │   ├── Session/{Entities/,ValueObjects/}
+│   │   ├── Beneficiary/{Entities/}
+│   │   └── PaymentDeal/{Entities/,ValueObjects/,Enums/,Events/,Exceptions/,Services/,Observers/}
+│   ├── Ports/
+│   └── UseCases/
+│       ├── Auth/
+│       ├── User/
+│       ├── Session/
+│       ├── Beneficiary/
+│       └── PaymentDeal/
+├── Infrastructure/
+│   ├── Configuration/
+│   ├── Persistence/
+│   │   ├── Entities/{User,Auth,Payment,Shared}/
+│   │   ├── Mappers/
+│   │   ├── Repositories/
+│   │   ├── Subscribers/
+│   │   ├── Migrations/
+│   │   └── UnitOfWork/
+│   ├── Cache/
+│   ├── Session/
+│   ├── Storage/
+│   ├── Logging/Subscribers/
+│   ├── ErrorTracking/
+│   └── Gateways/OAuth/
+├── Presentation/
+│   ├── Http/{Controllers/,Requests/,Responses/,Guards/,Filters/,Interceptors/}
+│   └── Locales/{ru,en}.ts
+├── Modules/
 ├── app.module.ts
-├── core/
-│   ├── config/
-│   ├── errors/
-│   │   ├── app.error.ts
-│   │   ├── domain.error.ts
-│   │   ├── error-code.ts
-│   │   ├── global-exception.filter.ts
-│   │   └── dictionaries/{ru,en}.ts
-│   ├── logging/
-│   │   ├── logger.service.ts
-│   │   ├── events/
-│   │   └── subscribers/{console,axiom,s3-batch}.subscriber.ts
-│   ├── storage/
-│   │   ├── storage.port.ts
-│   │   └── s3-storage.adapter.ts
-│   ├── transactions/
-│   │   ├── unit-of-work.port.ts
-│   │   ├── typeorm-unit-of-work.adapter.ts
-│   │   └── transaction.module.ts
-│   ├── events/
-│   │   ├── domain-event.ts
-│   │   ├── event-dispatcher.port.ts
-│   │   └── post-commit.dispatcher.ts
-│   ├── cache/
-│   │   ├── cache.port.ts
-│   │   ├── redis-cache.adapter.ts
-│   │   ├── cache-aside.service.ts
-│   │   └── cache-key.registry.ts
-│   └── tracking/sentry.tracker.ts
-├── modules/
-│   ├── users/
-│   │   ├── domain/{user.entity.ts,user.repository.port.ts,events/}
-│   │   ├── application/{use-cases/,subscribers/}
-│   │   ├── infrastructure/typeorm/{user.schema.ts,user.mapper.ts,user.repository.ts}
-│   │   ├── infrastructure/migrations/
-│   │   ├── infrastructure/subscribers/
-│   │   └── presentation/
-│   ├── auth/
-│   │   ├── domain/{session.entity.ts,device-context.ts,events/}
-│   │   ├── application/{use-cases/,ports/,strategies/,subscribers/}
-│   │   ├── infrastructure/{redis-session.store.ts,oauth/}
-│   │   └── presentation/{controllers/,guards/}
-│   └── payments/
-│       ├── domain/{beneficiary.entity.ts,payment-deal.entity.ts,money.ts,statuses.ts,events/,errors/}
-│       ├── application/{use-cases/,ports/,subscribers/}
-│       ├── infrastructure/typeorm/
-│       │   ├── {beneficiary,payment-deal}.schema.ts
-│       │   ├── {beneficiary,payment-deal}.mapper.ts
-│       │   └── {beneficiary,payment-deal}.repository.ts
-│       ├── infrastructure/{migrations/,subscribers/,mock-payment-gateway.adapter.ts}
-│       └── presentation/
-└── tests/{unit/,integration/,contract/}
+└── main.ts
+
+apps/backend/tests/{unit/,integration/,contract/,e2e/,support/}
 
 apps/web/src/
 ├── app/{layout.tsx,login/page.tsx,register/page.tsx}
@@ -182,25 +167,29 @@ turbo.json
 pnpm-workspace.yaml
 ```
 
-**Structure Decision**: Four workspaces are mandatory. Backend modules own all
-persistence details and use `core/transactions`, `core/events` and `core/cache`
-for cross-cutting consistency. Clients use FSD with presentation-only
-`app/`/`screens/`, app-local transports, typed query keys and form adapters.
-Pure contracts and validation schemas live only in `packages/shared`.
+**Structure Decision**: Four workspaces are mandatory. Backend follows strict
+layered DDD: `Core/` owns domain entities, domain services, ports and use cases;
+`Infrastructure/` implements persistence, cache, session, storage, logging and
+gateways; `Presentation/` exposes HTTP controllers, guards, filters, interceptors
+and locales; `Modules/` wires implementations through ports in `Core/Ports/`.
+`Core/` must not import `Infrastructure/` or `Presentation/`. Clients use FSD
+with presentation-only `app/`/`screens/`, app-local transports, typed query keys
+and form adapters. Pure contracts and validation schemas live only in
+`packages/shared`.
 
 ### Implementation Sequence
 
 1. Workspace manifests, `docker-compose.yml`, `.env.example` and Turborepo
    scripts.
-2. Backend core: config, event-driven logger/subscribers, error hierarchy,
-   localization dictionaries, global filter, S3 storage port/adapter, tracker,
-   UoW port/adapter, post-commit dispatcher and cache-key registry.
-3. Users and auth: domain models/events, TypeORM schemas/mappers/repositories,
-   state-changing use cases through UoW, Redis session store, selective cache
-   reads, extraction strategies, OAuth2 strategies and endpoints.
-4. Payments: domain entities/value objects/events, ports, UoW-backed use cases,
-   TypeORM files, post-commit cache invalidation subscribers, mock gateway
-   adapter and payment endpoints. Never cache deal status or money values.
+2. Backend `Core/`: domain entities/events/errors/services, ports and use cases,
+   with no imports from outer layers.
+3. Backend `Infrastructure/`: configuration, event-driven logger/subscribers,
+   TypeORM-like persistence/mappers/migrations/subscribers, UoW adapter,
+   post-commit dispatcher, Redis cache/session adapters, S3 storage adapter,
+   tracker and gateways.
+4. Backend `Presentation/` and `Modules/`: HTTP controllers, guards, filters,
+   interceptors, locales and module wiring; endpoints for auth, users, sessions,
+   OAuth2, storage, beneficiaries and payments.
 5. Clients: shared HTTP port, platform session strategies, TanStack Query
    providers and `QueryKeyFactory`, mutation invalidation helpers, React Hook
    Form + shared Zod resolvers, entities/features services, UI-kit and wireframe

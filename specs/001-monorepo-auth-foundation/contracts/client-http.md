@@ -10,8 +10,10 @@
 - Constants shared by web and mobile.
 
 App-local slices own platform storage, concrete transports, UI, hooks and
-facades. Localization dictionaries remain server-side; clients only read the
-`message` field from the API response.
+facades. Each app's `shared/query` owns the TanStack Query provider, typed
+`QueryKeyFactory` and invalidation helpers; `shared/forms` owns thin React Hook
+Form adapters bound to `packages/shared` Zod schemas. Localization dictionaries
+remain server-side; clients only read the `message` field from the API response.
 
 ## `IHttpClient`
 
@@ -38,7 +40,7 @@ branch on platform directly.
 
 | Slice | May import | Must not contain |
 |-------|------------|------------------|
-| `shared/` | packages/shared, platform APIs | feature logic |
+| `shared/` | packages/shared, platform APIs, TanStack Query, React Hook Form | feature logic, duplicate schemas |
 | `entities/` | shared | UI components, hooks |
 | `features/` | shared, entities | UI pages, raw fetch |
 | `widgets/` | shared, entities, features | business rules, network calls |
@@ -46,4 +48,7 @@ branch on platform directly.
 
 Web presentation uses Next.js App Router and shadcn/ui only. Mobile
 presentation uses Expo screens and native alerts for localized errors. Web
-errors are shown through shadcn/ui toasts using the server `message`.
+errors are shown through shadcn/ui toasts using the server `message`. Server
+state reads go through TanStack Query keys; every successful mutation
+invalidates its affected key families before UI refetch. See
+[transactions-cache-forms.md](./transactions-cache-forms.md).

@@ -1,0 +1,130 @@
+import type { Dictionary } from '../Http/Filters/LocalizationService.js';
+
+export const enDictionary: Dictionary = {
+  'AUTH.EMAIL_ALREADY_EXISTS': {
+    code: 'AUTH.EMAIL_ALREADY_EXISTS',
+    locale: 'EN',
+    message: 'An account with this email address already exists.',
+    version: 1,
+  },
+  'AUTH.REGISTRATION_REJECTED': {
+    code: 'AUTH.REGISTRATION_REJECTED',
+    locale: 'EN',
+    message: 'Registration could not be completed. Check your details and try again.',
+    version: 1,
+  },
+  'AUTH.INVALID_CREDENTIALS': {
+    code: 'AUTH.INVALID_CREDENTIALS',
+    locale: 'EN',
+    message: 'Invalid email address or password.',
+    version: 1,
+  },
+  'AUTH.WEAK_PASSWORD': {
+    code: 'AUTH.WEAK_PASSWORD',
+    locale: 'EN',
+    message: 'Password must be at least {minLength} characters long.',
+    version: 1,
+  },
+  'AUTH.INVALID_EMAIL': {
+    code: 'AUTH.INVALID_EMAIL',
+    locale: 'EN',
+    message: 'Enter a valid email address.',
+    version: 1,
+  },
+  'AUTH.SESSION_EXPIRED': {
+    code: 'AUTH.SESSION_EXPIRED',
+    locale: 'EN',
+    message: 'Your session has expired. Please sign in again.',
+    version: 1,
+  },
+  'AUTH.OAUTH_INVALID_STATE': {
+    code: 'AUTH.OAUTH_INVALID_STATE',
+    locale: 'EN',
+    message: 'The provider callback is invalid or has already been used.',
+    version: 1,
+  },
+  'AUTH.OAUTH_PROVIDER_UNAVAILABLE': {
+    code: 'AUTH.OAUTH_PROVIDER_UNAVAILABLE',
+    locale: 'EN',
+    message: 'The sign-in provider is temporarily unavailable.',
+    version: 1,
+  },
+  'AUTH.FORBIDDEN': {
+    code: 'AUTH.FORBIDDEN',
+    locale: 'EN',
+    message: 'You are not allowed to perform this action.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_REQUISITES': {
+    code: 'PAYMENTS.INVALID_REQUISITES',
+    locale: 'EN',
+    message: 'Payout details are invalid for the selected subject type.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_DEAL_STATE': {
+    code: 'PAYMENTS.INVALID_DEAL_STATE',
+    locale: 'EN',
+    message: 'This operation is not allowed in the current deal state.',
+    version: 1,
+  },
+  'PAYMENTS.IDEMPOTENCY_CONFLICT': {
+    code: 'PAYMENTS.IDEMPOTENCY_CONFLICT',
+    locale: 'EN',
+    message: 'The idempotency key was reused with different data.',
+    version: 1,
+  },
+  'PAYMENTS.DUPLICATE_EXTERNAL_ID': {
+    code: 'PAYMENTS.DUPLICATE_EXTERNAL_ID',
+    locale: 'EN',
+    message: 'This provider identifier is already registered.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_AMOUNT': {
+    code: 'PAYMENTS.INVALID_AMOUNT',
+    locale: 'EN',
+    message: 'Amount and platform fee must be valid whole currency units.',
+    version: 1,
+  },
+  'PAYMENTS.BENEFICIARY_NOT_VERIFIED': {
+    code: 'PAYMENTS.BENEFICIARY_NOT_VERIFIED',
+    locale: 'EN',
+    message: 'The beneficiary must be verified before payout.',
+    version: 1,
+  },
+  'PAYMENTS.GATEWAY_UNAVAILABLE': {
+    code: 'PAYMENTS.GATEWAY_UNAVAILABLE',
+    locale: 'EN',
+    message: 'The payment gateway is temporarily unavailable.',
+    version: 1,
+  },
+  'SYSTEM.VALIDATION_FAILED': {
+    code: 'SYSTEM.VALIDATION_FAILED',
+    locale: 'EN',
+    message: 'Invalid request: {field}.',
+    version: 1,
+  },
+  'SYSTEM.NOT_FOUND': {
+    code: 'SYSTEM.NOT_FOUND',
+    locale: 'EN',
+    message: 'The requested resource was not found.',
+    version: 1,
+  },
+  'SYSTEM.UNAVAILABLE': {
+    code: 'SYSTEM.UNAVAILABLE',
+    locale: 'EN',
+    message: 'The service is temporarily unavailable.',
+    version: 1,
+  },
+  'SYSTEM.INVALID_CACHE_KEY': {
+    code: 'SYSTEM.INVALID_CACHE_KEY',
+    locale: 'EN',
+    message: 'Invalid cache key: {target}.',
+    version: 1,
+  },
+  'SYSTEM.UNEXPECTED': {
+    code: 'SYSTEM.UNEXPECTED',
+    locale: 'EN',
+    message: 'An unexpected error occurred. Please try again later.',
+    version: 1,
+  },
+} satisfies Dictionary;

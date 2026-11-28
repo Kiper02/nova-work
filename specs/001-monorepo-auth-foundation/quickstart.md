@@ -15,14 +15,24 @@ normalized during setup, but the checks and outcomes remain mandatory.
 
 ## Setup
 
-1. Copy the environment template: `cp .env.example .env`.
+1. From a clean checkout, copy the environment template: `cp .env.example .env`.
+   Keep the placeholder secrets; the backend environment self-check rejects
+   committed real values.
 2. Install workspaces: `pnpm install`.
-3. Start infrastructure: `docker compose up -d`.
-4. Apply database migrations: `pnpm --filter backend migration:run`.
-5. Start all apps: `pnpm dev`.
+3. Start infrastructure: `docker compose up -d --wait` (or
+   `docker compose up -d` on older Compose versions, then `docker compose ps`).
+4. Confirm buckets: `docker compose logs minio-init`. The service uses
+   `mc mb --ignore-existing` for both `MINIO_PUBLIC_BUCKET` and
+   `MINIO_PRIVATE_BUCKET`, so restarts are idempotent. A manual re-run is
+   available after `pnpm --filter backend build` with
+   `node apps/backend/dist/src/core/storage/scripts/ensure-buckets.js`.
+5. Apply database migrations: `pnpm --filter backend migration:run`.
+6. Start all apps: `pnpm dev`.
 
 Expected: all containers report healthy, public and private buckets exist,
-backend answers its health check, web and Expo clients start.
+backend answers `GET /health`, web and Expo clients start. The environment key
+self-check is covered by `pnpm --filter backend test` and can be run directly
+after a build with `node apps/backend/dist/src/core/config/env.self-check.js`.
 
 ## Automated Gates
 
@@ -45,7 +55,10 @@ match [auth-api.md](./contracts/auth-api.md) and
 ### 1. Local environment
 
 Run `docker compose ps` and inspect MinIO. Verify PostgreSQL, Redis and MinIO
-are healthy and both buckets were created automatically. See spec story 1.
+are healthy and both buckets were created automatically. Check that
+`cp .env.example .env` followed by `pnpm --filter backend test` passes the
+configuration contract, and that a second startup or bucket-script run reports
+no newly created buckets. See spec story 1.
 
 ### 2. Registration and email sign-in (web)
 
@@ -88,6 +101,29 @@ Trigger an unexpected error and confirm a masked localized client response,
 full sanitized log records and an error-tracker event. Upload a public and a
 private file through the storage facility; retrieve both, then confirm the
 private file is denied without authorization.
+
+### 8. Unit of work and post-commit effects
+
+Run the backend integration suite with an injected failure between beneficiary
+and deal writes. Confirm no partial rows remain, no domain event is dispatched
+and no cache key is invalidated. Repeat with success and confirm exactly one
+post-commit dispatch and the expected invalidation. See
+[transactions-cache-forms.md](./contracts/transactions-cache-forms.md).
+
+### 9. Selective cache behavior
+
+Read an allowed reference dictionary twice and confirm the second read is a
+Redis cache hit. Mutate its source and confirm the committed event removes the
+registry key. Create, hold and split a deal; verify no Redis `cache:*` entry is
+written for deal status, splits, operations or money values.
+
+### 10. Client query and form validation
+
+In both clients, submit invalid registration/deal forms and confirm Zod errors
+from shared schemas appear before any request. Submit valid forms, confirm the
+mutation succeeds and the affected `QueryKeyFactory` families are invalidated
+and refetched. Trigger a server-side localized error and confirm the displayed
+text comes from the API `message` field only.
 
 ## Exit Criteria
 

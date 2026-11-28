@@ -1,44 +1,108 @@
 <!--
 Sync Impact Report
-- Version change: 2.3.0 -> 2.4.0
+- Version change: 2.4.0 -> 3.0.0
 - Modified principles:
-  - XI. Transactions And Unit Of Work (new principle; rule 11)
-  - XII. Selective Caching And Strict Invalidation (new principle; rule 12)
-  - XIII. Unified Form Validation (new principle; rule 13)
+  - I. Monorepo With Shared Contracts -> I. Monorepo With Strict Backend Layer Structure
+  - II. Backend Clean Architecture -> II. Core Isolation And Dependency Inversion
 - Added sections: none
 - Removed sections: none
-- Follow-up TODOs: VII and VIII are intentionally left unused to preserve the
-  user-supplied rule numbers 9 through 13.
+- Follow-up TODOs: none
+- Note: `<EntityName>` is an intentional schematic token denoting a domain
+  context folder such as User, Auth, Session, Beneficiary, PaymentDeal or Shared.
+  Templates and commands are read at runtime and were not modified here.
+- Scratch report for human review; remove before committing the amendment.
 -->
 
 # Nova Work Constitution
 
 ## Core Principles
 
-### I. Monorepo With Shared Contracts
-All applications MUST live in a pnpm workspace orchestrated by Turborepo:
-`apps/backend`, `apps/web`, `apps/mobile` and `packages/shared`.
-Shared DTOs, Zod schemas, interfaces and constants MUST be defined only in
-`packages/shared`. Every payload crossing an app boundary MUST be validated
-with those schemas; duplicate contract definitions MUST NOT exist.
-Rationale: a single contract source prevents drift between backend and both
-clients and makes contract changes reviewable in one place.
+### I. Monorepo With Strict Backend Layer Structure
 
-### II. Backend Clean Architecture
-`apps/backend` MUST separate Domain, Application, Infrastructure and
-Presentation layers, with dependencies pointing inward. The Domain layer
-MUST NOT import NestJS or infrastructure packages. Business logic MUST be
-isolated by entity module, and each module MUST provide places for events,
-subscribers/listeners, repositories and use cases. OOP with SOLID and GoF
-patterns (Strategy, Observer/EventEmitter, Factory, Decorator) MUST be used
-where they reduce coupling; each non-obvious pattern choice MUST be documented.
+All applications MUST live in a pnpm workspace orchestrated by Turborepo:
+`apps/backend`, `apps/web`, `apps/mobile` and `packages/shared`. Shared DTOs,
+Zod schemas, interfaces and constants MUST be defined only in `packages/shared`.
+Every payload crossing an app boundary MUST be validated with those schemas;
+duplicate contract definitions MUST NOT exist.
+
+`apps/backend/src` MUST use the following layered DDD / Clean Architecture
+structure. Layers sit at the top; domain contexts and entities live inside each
+layer. The token `<EntityName>` denotes a domain context folder such as `User`,
+`Auth`, `Session`, `Beneficiary`, `PaymentDeal` or `Shared`.
+
+```text
+apps/backend/src/
+├── Core/                               # Ядро бизнес-логики (100% независимое от NestJS, TypeORM и фреймворков)
+│   ├── Domain/                         # Доменный слой, разделённый по доменным сущностям/контекстам:
+│   │   └── <EntityName>/               # Например: User/, Auth/, Session/, Beneficiary/, PaymentDeal/, Shared/
+│   │       ├── Aggregates/             # Агрегаты
+│   │       ├── Entities/               # Доменные сущности (чистые классы с поведением)
+│   │       ├── ValueObjects/           # Объекты-значения (Email, Money, Locale и др.)
+│   │       ├── Enums/                  # Доменные перечисления
+│   │       ├── Events/                 # Доменные события
+│   │       ├── Observers/              # Наблюдатели/подписчики на доменные события
+│   │       ├── Exceptions/             # Доменные исключения (наследники базового DomainException с кодом ошибки)
+│   │       ├── Repositories/           # Интерфейсы репозиториев (контракты)
+│   │       ├── Services/               # Доменные сервисы
+│   │       └── Dto/                    # Внутренние доменные DTO / контракты данных
+│   ├── Ports/                          # Выходные порты/интерфейсы к внешним системам (IPaymentGatewayPort, IStoragePort, ISessionStorePort, ICachePort, IUnitOfWork, ILoggerPort)
+│   └── UseCases/                       # Сценарии использования (Application layer), сгруппированные по доменам:
+│       └── <EntityName>/               # Классы UseCase, Command/Query DTO, обработчики
+├── Infrastructure/                     # Реализация портов, БД, внешних сервисов и фреймворк-обвязок:
+│   ├── Persistence/                    # TypeORM:
+│   │   ├── Entities/                   # ORM-сущности, разбитые по доменам
+│   │   ├── Mappers/                    # Мапперы Domain <-> TypeORM Entity
+│   │   ├── Repositories/               # Реализации интерфейсов из Core/Domain/*/Repositories
+│   │   ├── Subscribers/                # TypeORM-подписчики БД
+│   │   ├── Migrations/                 # Миграции
+│   │   └── UnitOfWork/                 # Реализация IUnitOfWork поверх TypeORM QueryRunner
+│   ├── Cache/                          # Redis Cache-Aside и подписчики инвалидации кэша
+│   ├── Session/                        # Хранилище сессий в Redis
+│   ├── Storage/                        # S3 / MinIO адаптер
+│   ├── Logging/                        # Кастомный логгер с подписчиками (Console, Axiom, S3Batch)
+│   ├── ErrorTracking/                  # Адаптер Sentry / GlitchTip
+│   └── Gateways/                       # Внешние интеграции (PaymentGateway, OAuth2 провайдеры)
+├── Presentation/                       # Слой доставки (NestJS HTTP/REST):
+│   ├── Http/
+│   │   ├── Controllers/                # Контроллеры по доменам
+│   │   ├── Requests/                   # Входящие DTO с валидацией
+│   │   ├── Responses/                  # Исходящие DTO / Презентеры
+│   │   ├── Guards/                     # AuthGuard и стратегии извлечения Session ID (Cookie / Header)
+│   │   ├── Filters/                    # Глобальный Exception Filter с локализацией ошибок по словарям
+│   │   └── Interceptors/               # Перехватчики
+│   └── Locales/                        # Словари переводов кодов ошибок (ru, en)
+├── Modules/                            # DI-сборка NestJS (связывание интерфейсов из Core с реализациями из Infrastructure и контроллерами из Presentation)
+├── app.module.ts
+└── main.ts
+```
+
+Rationale: one shared contract source prevents drift between the backend and
+both clients, while a fixed top-level backend layout makes every boundary
+reviewable and prevents domain contexts from being scattered across layers.
+
+### II. Core Isolation And Dependency Inversion
+
+Code inside `Core/` MUST NOT import anything from `Infrastructure/`,
+`Presentation/`, `@nestjs/*` or `typeorm`. All dependencies on external systems
+MUST be inverted through interfaces in `Core/Ports/` and bound through DI in
+`Modules/`. Domain code MUST remain framework-free and testable without a
+database, HTTP server or cloud SDK.
+
+Use cases in `Core/UseCases/<EntityName>/` MUST depend only on domain entities,
+domain contracts and `Core/Ports/`. Infrastructure MUST implement those ports
+and MUST NOT redefine business rules. Presentation MUST translate incoming
+requests and outgoing responses without owning business logic.
+
 PostgreSQL access MUST use TypeORM exclusively; Prisma and other ORMs MUST NOT
-be used. Entities, migrations, repositories and database subscribers MUST be
-separate files inside the corresponding domain module. Domain models MUST be
-kept separate from TypeORM entities and converted through explicit mappers.
-Rationale: inward dependencies keep business rules testable and independent
-of frameworks, storage and delivery mechanisms; mappers prevent persistence
-concerns from contaminating domain models.
+be used. TypeORM entities, mappers, repositories, subscribers and migrations
+MUST be separate files under `Infrastructure/Persistence/` and grouped by
+domain. Domain models MUST be kept separate from TypeORM entities and converted
+through explicit mappers.
+
+OOP with SOLID and GoF patterns (Strategy, Observer/EventEmitter, Factory,
+Decorator) MUST be used where they reduce coupling; each non-obvious pattern
+choice MUST be documented. Rationale: inward dependencies and explicit DI keep
+business rules independent of frameworks, storage and delivery mechanisms.
 
 ### III. Observable, Failure-Resilient Runtime
 Logging MUST implement Observer/Pub-Sub with interchangeable transports:
@@ -161,6 +225,8 @@ rules aligned with backend contracts and removes duplicated form logic.
 
 - TypeScript MUST be strict in every package; `any` and unchecked escapes MUST NOT be used.
 - ESLint and Prettier configuration MUST be shared and enforced in CI.
+- Reviews MUST verify that no file under `Core/` imports `Infrastructure/`,
+  `Presentation/`, `@nestjs/*` or `typeorm`.
 - Unit tests MUST cover application use cases; contract and integration tests
   MUST cover changes to shared schemas and client/backend boundaries.
 - Architectural decisions (layer exceptions, pattern choices, infrastructure
@@ -171,7 +237,7 @@ rules aligned with backend contracts and removes duplicated form logic.
 ## Development Workflow
 
 - Every spec, plan and task set MUST name the affected app or shared package
-  and, for backend work, the affected domain modules.
+  and, for backend work, the affected domain modules and backend layer.
 - Local development MUST start from `docker-compose`; machine-only services
   MUST NOT be required.
 - Before merge, typecheck, lint, format check and unit tests MUST pass; changes
@@ -191,4 +257,4 @@ spec/plan/task review and every pull request; failed checks block merge.
 Runtime guidance MAY live in ADRs or repository docs, but MUST NOT contradict
 this document.
 
-**Version**: 2.4.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 3.0.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28

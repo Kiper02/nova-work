@@ -1,0 +1,130 @@
+import type { Dictionary } from '../Http/Filters/LocalizationService.js';
+
+export const ruDictionary: Dictionary = {
+  'AUTH.EMAIL_ALREADY_EXISTS': {
+    code: 'AUTH.EMAIL_ALREADY_EXISTS',
+    locale: 'RU',
+    message: 'Аккаунт с этим адресом электронной почты уже существует.',
+    version: 1,
+  },
+  'AUTH.REGISTRATION_REJECTED': {
+    code: 'AUTH.REGISTRATION_REJECTED',
+    locale: 'RU',
+    message: 'Не удалось завершить регистрацию. Проверьте данные и попробуйте снова.',
+    version: 1,
+  },
+  'AUTH.INVALID_CREDENTIALS': {
+    code: 'AUTH.INVALID_CREDENTIALS',
+    locale: 'RU',
+    message: 'Неверный адрес электронной почты или пароль.',
+    version: 1,
+  },
+  'AUTH.WEAK_PASSWORD': {
+    code: 'AUTH.WEAK_PASSWORD',
+    locale: 'RU',
+    message: 'Пароль должен содержать не менее {minLength} символов.',
+    version: 1,
+  },
+  'AUTH.INVALID_EMAIL': {
+    code: 'AUTH.INVALID_EMAIL',
+    locale: 'RU',
+    message: 'Введите корректный адрес электронной почты.',
+    version: 1,
+  },
+  'AUTH.SESSION_EXPIRED': {
+    code: 'AUTH.SESSION_EXPIRED',
+    locale: 'RU',
+    message: 'Срок действия сессии истёк. Пожалуйста, войдите снова.',
+    version: 1,
+  },
+  'AUTH.OAUTH_INVALID_STATE': {
+    code: 'AUTH.OAUTH_INVALID_STATE',
+    locale: 'RU',
+    message: 'Ответ провайдера некорректен или уже был использован.',
+    version: 1,
+  },
+  'AUTH.OAUTH_PROVIDER_UNAVAILABLE': {
+    code: 'AUTH.OAUTH_PROVIDER_UNAVAILABLE',
+    locale: 'RU',
+    message: 'Сервис входа через провайдера временно недоступен.',
+    version: 1,
+  },
+  'AUTH.FORBIDDEN': {
+    code: 'AUTH.FORBIDDEN',
+    locale: 'RU',
+    message: 'У вас нет прав на это действие.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_REQUISITES': {
+    code: 'PAYMENTS.INVALID_REQUISITES',
+    locale: 'RU',
+    message: 'Реквизиты выплаты не соответствуют выбранному типу получателя.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_DEAL_STATE': {
+    code: 'PAYMENTS.INVALID_DEAL_STATE',
+    locale: 'RU',
+    message: 'Эта операция недоступна в текущем статусе сделки.',
+    version: 1,
+  },
+  'PAYMENTS.IDEMPOTENCY_CONFLICT': {
+    code: 'PAYMENTS.IDEMPOTENCY_CONFLICT',
+    locale: 'RU',
+    message: 'Ключ идемпотентности использован с другими данными.',
+    version: 1,
+  },
+  'PAYMENTS.DUPLICATE_EXTERNAL_ID': {
+    code: 'PAYMENTS.DUPLICATE_EXTERNAL_ID',
+    locale: 'RU',
+    message: 'Этот идентификатор провайдера уже зарегистрирован.',
+    version: 1,
+  },
+  'PAYMENTS.INVALID_AMOUNT': {
+    code: 'PAYMENTS.INVALID_AMOUNT',
+    locale: 'RU',
+    message: 'Сумма и комиссия платформы должны быть целыми числами.',
+    version: 1,
+  },
+  'PAYMENTS.BENEFICIARY_NOT_VERIFIED': {
+    code: 'PAYMENTS.BENEFICIARY_NOT_VERIFIED',
+    locale: 'RU',
+    message: 'Получатель должен быть верифицирован перед выплатой.',
+    version: 1,
+  },
+  'PAYMENTS.GATEWAY_UNAVAILABLE': {
+    code: 'PAYMENTS.GATEWAY_UNAVAILABLE',
+    locale: 'RU',
+    message: 'Платёжный шлюз временно недоступен.',
+    version: 1,
+  },
+  'SYSTEM.VALIDATION_FAILED': {
+    code: 'SYSTEM.VALIDATION_FAILED',
+    locale: 'RU',
+    message: 'Некорректный запрос: {field}.',
+    version: 1,
+  },
+  'SYSTEM.NOT_FOUND': {
+    code: 'SYSTEM.NOT_FOUND',
+    locale: 'RU',
+    message: 'Запрошенный ресурс не найден.',
+    version: 1,
+  },
+  'SYSTEM.UNAVAILABLE': {
+    code: 'SYSTEM.UNAVAILABLE',
+    locale: 'RU',
+    message: 'Сервис временно недоступен.',
+    version: 1,
+  },
+  'SYSTEM.INVALID_CACHE_KEY': {
+    code: 'SYSTEM.INVALID_CACHE_KEY',
+    locale: 'RU',
+    message: 'Недопустимый ключ кэша: {target}.',
+    version: 1,
+  },
+  'SYSTEM.UNEXPECTED': {
+    code: 'SYSTEM.UNEXPECTED',
+    locale: 'RU',
+    message: 'Произошла непредвиденная ошибка. Попробуйте позже.',
+    version: 1,
+  },
+} satisfies Dictionary;

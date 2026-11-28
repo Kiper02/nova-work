@@ -1,8 +1,8 @@
 # Data Model: Monorepo Auth Foundation
 
 **Spec**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
-**Database**: PostgreSQL via TypeORM; Redis for sessions; S3-compatible object
-storage for files and log archives.
+**Database**: PostgreSQL via TypeORM; Redis for sessions and selective
+Cache-Aside entries; S3-compatible object storage for files and log archives.
 
 ## Persistence Boundary
 
@@ -50,6 +50,32 @@ lists omit `sessionId`.
 
 **State transitions**: `ACTIVE -> REVOKED` on sign-out or user revoke;
 `ACTIVE -> EXPIRED` when TTL elapses.
+
+### Cache Entry (Redis, `core` module)
+
+- `key`: centralized key from `cache-key.registry.ts`; includes entity type,
+  identifier and optional scope.
+- `value`: serialized read model from an allowlisted read-heavy entity or
+  reference dictionary.
+- `ttl`: mandatory expiry; cache misses fall back to the repository.
+
+**Validation**: `PaymentDeal`, `DealSplit`, `PaymentOperation`, money values,
+deal statuses and session records MUST NOT be stored in this cache. Cache keys
+are only produced by the registry; ad-hoc keys are rejected in review.
+
+**Invalidation**: committed domain events are observed by module subscribers
+that call the registry to delete affected keys. Rollbacks emit no invalidation.
+
+### Buffered Domain Event (`core` module)
+
+- `eventType`: stable name such as `user.locale.changed` or `beneficiary.verified`.
+- `aggregateId`: UUID of the changed aggregate.
+- `occurredAt`: UTC timestamp; `correlationId` links logs and cache actions.
+- `payload`: redacted typed data required by subscribers.
+
+**Validation**: events are created in domain/application code, buffered by
+`IUnitOfWork`, and dispatched only after successful commit; no event survives
+a rollback.
 
 ### External Identity (`auth` module)
 
@@ -164,6 +190,8 @@ appear in the payload.
 - `PaymentDeal 1 -> N DealSplit`; `DealSplit N -> 1 Beneficiary`.
 - `PaymentDeal 1 -> N PaymentOperation`.
 - `TypedError 1 -> N LocalizedMessage` (one per supported locale).
+- `IUnitOfWork 1 -> N BufferedDomainEvent`; a committed event may trigger
+  `0..N` cache-key invalidations; rollbacks trigger none.
 
 ## Indexes And Constraints
 
@@ -174,3 +202,6 @@ appear in the payload.
   deal split `dealId`, beneficiary `userId`.
 - Foreign keys are enforced in TypeORM schemas and migrations, not in domain
   models.
+- Redis namespaces are separated (`session:*`, `cache:*`); all cache entries
+  have TTL; no key registry entry targets payment deals, splits, operations or
+  deal statuses.
