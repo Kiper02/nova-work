@@ -1,72 +1,55 @@
-import type { Locale } from '../../../../../../packages/shared/src/constants/index.js';
-import { TypedHttpClient } from '../../../shared/api/typed-request.js';
-import { isAuthUser, mapAuthUserDto, type AuthUser } from '../mapper.js';
+import type { IHttpClient } from '@shared/contracts/http-client.port.js';
+import type { LoginSessionDto } from '@shared/dto/auth.js';
+import {
+  LoginResponseDtoSchema,
+  UserDtoSchema,
+  mobileLoginSchema,
+  registerSchema,
+} from '@shared/schemas/auth.js';
+import { z } from 'zod';
+import { getMobileHttpClient } from '../../../shared/api/client.js';
+import { mapAuthUserDto, type AuthUser } from '../mapper.js';
 
-export interface RegisterInput {
-  readonly email: string;
-  readonly password: string;
-  readonly locale?: Locale | undefined;
-}
-
-export interface LoginInput {
-  readonly email: string;
-  readonly password: string;
-  readonly clientType: 'MOBILE';
-}
-
-export interface LoginSessionView {
-  readonly expiresAt: string;
-  readonly clientType: 'WEB' | 'MOBILE';
-}
+export type RegisterInput = z.input<typeof registerSchema>;
+export type LoginInput = z.input<typeof mobileLoginSchema>;
 
 export interface LoginResult {
   readonly user: AuthUser;
-  readonly session: LoginSessionView;
+  readonly session: LoginSessionDto;
 }
 
-export interface AuthApi {
-  register(input: RegisterInput): Promise<AuthUser>;
-  login(input: LoginInput): Promise<LoginResult>;
-  me(): Promise<AuthUser>;
-}
+export class AuthApi {
+  constructor(private readonly http: IHttpClient) {}
 
-function mapLoginResult(value: unknown): LoginResult {
-  if (typeof value !== 'object' || value === null) {
-    throw new Error('Invalid login response');
-  }
-  const user = mapAuthUserDto(Reflect.get(value, 'user'));
-  const rawSession = Reflect.get(value, 'session');
-  if (typeof rawSession !== 'object' || rawSession === null || !isAuthUser(user)) {
-    throw new Error('Invalid login response');
-  }
-  const expiresAt = Reflect.get(rawSession, 'expiresAt');
-  const clientType = Reflect.get(rawSession, 'clientType');
-  if (typeof expiresAt !== 'string' || (clientType !== 'WEB' && clientType !== 'MOBILE')) {
-    throw new Error('Invalid login response');
-  }
-  return { user, session: { expiresAt, clientType } };
-}
-
-export function createAuthApi(http: TypedHttpClient): AuthApi {
-  return {
-    async register(input: RegisterInput): Promise<AuthUser> {
-      const response = await http.post('/auth/register', {
+  async register(input: RegisterInput): Promise<AuthUser> {
+    const payload = UserDtoSchema.parse(
+      await this.http.post('/auth/register', {
         email: input.email,
         password: input.password,
         ...(input.locale === undefined ? {} : { locale: input.locale }),
-      });
-      return mapAuthUserDto(response);
-    },
-    async login(input: LoginInput): Promise<LoginResult> {
-      const response = await http.post('/auth/login', {
+      }),
+    );
+    return mapAuthUserDto(payload);
+  }
+
+  async login(input: LoginInput): Promise<LoginResult> {
+    const payload = LoginResponseDtoSchema.parse(
+      await this.http.post('/auth/login', {
         email: input.email,
         password: input.password,
         clientType: input.clientType,
-      });
-      return mapLoginResult(response);
-    },
-    async me(): Promise<AuthUser> {
-      return mapAuthUserDto(await http.get('/auth/me'));
-    },
-  };
+      }),
+    );
+    return { user: mapAuthUserDto(payload.user), session: payload.session };
+  }
+
+  async me(): Promise<AuthUser> {
+    return mapAuthUserDto(UserDtoSchema.parse(await this.http.get('/auth/me')));
+  }
+
+  async logout(): Promise<void> {
+    await this.http.post('/auth/logout');
+  }
 }
+
+export const authApi = new AuthApi(getMobileHttpClient());

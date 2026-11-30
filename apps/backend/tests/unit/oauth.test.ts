@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ApplicationError } from '../../src/Core/Domain/Shared/Exceptions/ApplicationError.js';
-import {
-  OAuthSignInUseCase,
-  type OAuthUserRepositoryPort,
-} from '../../src/Core/UseCases/Auth/OAuthSignInUseCase.js';
-import type { OAuthProviderPort } from '../../src/Core/Ports/OAuthProviderPort.js';
-import { InMemoryOAuthStateStore } from '../../src/Infrastructure/Gateways/OAuth/OAuthStateStore.js';
-import { InMemoryExternalIdentityRepository } from '../../src/Infrastructure/Persistence/Repositories/ExternalIdentityRepository.js';
-import type { SessionStorePort } from '../../src/Core/Ports/SessionStorePort.js';
-import type { Session } from '../../src/Core/Domain/Session/Entities/Session.js';
+import { ApplicationError } from '../../src/core/domain/Shared/exceptions/application-error.js';
+import { OAuthSignInUseCase } from '../../src/core/use-cases/auth/oauth-sign-in.use-case.js';
+import type { OAuthUserRepositoryPort } from '../../src/core/use-cases/auth/oauth-sign-in.use-case.types.js';
+import type { OAuthProviderPort } from '../../src/core/ports/oauth-provider.port.js';
+import { InMemoryOAuthStateStore } from '../../src/infrastructure/adapters/oauth/in-memory-oauth-state-store.adapter.js';
+import { InMemoryExternalIdentityRepository } from '../../src/infrastructure/adapters/database/repositories/external-identity.repository.js';
+import type { SessionStorePort } from '../../src/core/ports/session-store.port.js';
+import type { Session } from '../../src/core/domain/Session/entities/session.entity.js';
 
 class InMemorySessionStore implements SessionStorePort {
   readonly sessions: Session[] = [];
@@ -21,7 +19,7 @@ class InMemorySessionStore implements SessionStorePort {
   async touch(sessionId: string, expiresAt: string): Promise<Session | null> {
     const session = await this.findById(sessionId);
     if (session === null) return null;
-    const updated = { ...session, expiresAt, lastActivityAt: new Date().toISOString() };
+    const updated = session.renew(expiresAt, new Date().toISOString());
     this.sessions.splice(
       this.sessions.findIndex((s) => s.sessionId === sessionId),
       1,

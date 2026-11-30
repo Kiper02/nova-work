@@ -3,7 +3,7 @@
 ## Shared Storage Facility
 
 File operations go through `StoragePort` and `StorageService`. Application code
-must not access S3/MinIO SDKs directly.
+must not access S3 SDKs directly.
 
 `StoredFile` metadata fields:
 

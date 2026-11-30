@@ -1,122 +1,189 @@
-import { describe, expect, it } from 'vitest';
-import { createApp } from '../../src/main.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import { registerSessionsModule } from '../../src/Modules/SessionsModule.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, runtimeOf, type TestApp } from '../support/test-app.factory.js';
+import { toPublicSessionId } from '../../src/core/domain/Session/value-objects/public-session-id.js';
 
-function makeConfig() {
-  return loadConfiguration({ DEFAULT_LOCALE: 'EN' });
+interface PaginationMetaView {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
 }
 
-function makeContext(config = makeConfig()) {
-  const app = createApp(config);
-  const localization = new LocalizationService({ defaultLocale: config.DEFAULT_LOCALE });
-  const dispatcher = new PostCommitDispatcher();
-  const unitOfWork = new TypeOrmLikeUnitOfWorkAdapter(dispatcher);
-  const sessionStore = new RedisLikeSessionStore();
-  return { app, config, localization, dispatcher, unitOfWork, sessionStore };
+interface SessionEnvelope {
+  data: Array<{ id: string; lastActivityAt: string }>;
+  meta: PaginationMetaView;
+}
+
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
+  }
+  return value as Record<string, unknown>;
+}
+
+function sessionEnvelopeOf(value: unknown): SessionEnvelope {
+  const body = objectOf(value);
+  if (!Array.isArray(body.data)) {
+    throw new Error('expected paginated session response');
+  }
+  return body as unknown as SessionEnvelope;
+}
+
+async function registerAndLogin(app: TestApp, email: string): Promise<string[]> {
+  const registered = await app.request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { email, password: 'correct-horse-battery' },
+  });
+  expect(registered.status).toBe(201);
+  const ids: string[] = [];
+  for (const userAgent of ['agent-one', 'agent-two']) {
+    const login = await app.request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'user-agent': userAgent },
+      body: { email, password: 'correct-horse-battery', clientType: 'MOBILE' },
+    });
+    expect(login.status).toBe(200);
+    ids.push(String(objectOf(objectOf(login.body).session).id));
+  }
+  return ids;
+}
+
+async function listSessions(app: TestApp, sessionId: string, query = ''): Promise<SessionEnvelope> {
+  const response = await app.request(`/api/v1/auth/sessions${query}`, {
+    headers: { 'x-session-id': sessionId },
+  });
+  expect(response.status).toBe(200);
+  return sessionEnvelopeOf(response.body);
 }
 
 describe('sessions contract', () => {
-  it('lists sessions without raw session id for current session', async () => {
-    const { app, config, localization, dispatcher, unitOfWork, sessionStore } = makeContext();
-    registerSessionsModule({
-      config,
-      routes: app.routes,
-      logger: app.logger,
-      localization,
-      dispatcher,
-      unitOfWork,
-      sessionStore,
-    } as unknown as Parameters<typeof registerSessionsModule>[0]);
+  let app: TestApp;
 
-    await sessionStore.save({
-      sessionId: 'sess-current',
-      userId: 'user-1',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      ip: '127.0.0.1',
-      userAgent: 'agent',
-      clientType: 'WEB',
-      locale: 'EN',
-    });
-    await sessionStore.save({
-      sessionId: 'sess-other',
-      userId: 'user-1',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      ip: '127.0.0.2',
-      userAgent: 'agent2',
-      clientType: 'MOBILE',
-      locale: 'EN',
-    });
-
-    const handler = app.routes.match('GET', '/api/v1/auth/sessions');
-    expect(handler).not.toBeNull();
-    const result = await handler!({
-      method: 'GET',
-      url: '/api/v1/auth/sessions',
-      headers: { 'x-session-id': 'sess-current' },
-      cookies: {},
-      body: undefined,
-    });
-    expect(result.status).toBe(200);
-    const sessions = (result.body as { sessions: Array<Record<string, unknown>> }).sessions;
-    expect(sessions).toHaveLength(2);
-    expect(sessions.some((s) => s.id === 'current')).toBe(true);
-    expect(sessions.some((s) => s.id === 'sess-other')).toBe(true);
-    expect(sessions.every((s) => s.id !== 'sess-current')).toBe(true);
+  beforeEach(async () => {
+    app = await createTestApp({ DEFAULT_LOCALE: 'EN' });
   });
 
-  it('revokes owned session by path id', async () => {
-    const { app, config, localization, dispatcher, unitOfWork, sessionStore } = makeContext();
-    registerSessionsModule({
-      config,
-      routes: app.routes,
-      logger: app.logger,
-      localization,
-      dispatcher,
-      unitOfWork,
-      sessionStore,
-    } as unknown as Parameters<typeof registerSessionsModule>[0]);
-    await sessionStore.save({
-      sessionId: 'sess-current',
-      userId: 'user-1',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      ip: '1',
-      userAgent: 'a',
-      clientType: 'WEB',
-      locale: 'EN',
-    });
-    await sessionStore.save({
-      sessionId: 'sess-target',
-      userId: 'user-1',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      ip: '2',
-      userAgent: 'b',
-      clientType: 'MOBILE',
-      locale: 'EN',
-    });
+  afterEach(async () => {
+    await app.close();
+  });
 
-    const handler = app.routes.match('DELETE', '/api/v1/auth/sessions/sess-target');
-    expect(handler).not.toBeNull();
-    const result = await handler!({
-      method: 'DELETE',
-      url: '/api/v1/auth/sessions/sess-target',
-      headers: { 'x-session-id': 'sess-current' },
-      cookies: {},
-      body: undefined,
+  it('lists sessions with public references instead of raw session ids', async () => {
+    const [current, other] = await registerAndLogin(app, 'sessions@example.com');
+    if (current === undefined || other === undefined) {
+      throw new Error('missing session ids');
+    }
+    const ids = (await listSessions(app, current)).data.map((session) => session.id);
+    expect(ids).toHaveLength(2);
+    expect(ids).toEqual(
+      expect.arrayContaining([toPublicSessionId(current), toPublicSessionId(other)]),
+    );
+    const response = await app.request('/api/v1/auth/sessions', {
+      headers: { 'x-session-id': current },
     });
-    expect(result.status).toBe(200);
-    expect(await sessionStore.findById('sess-target')).toBeNull();
+    expect(response.text).not.toContain(current);
+    expect(response.text).not.toContain(other);
+
+    const locale = await app.request('/api/v1/users/me/locale', {
+      method: 'PATCH',
+      headers: { 'x-session-id': current },
+      body: { locale: 'RU' },
+    });
+    expect(locale.status).toBe(200);
+  });
+
+  it('returns the default pagination envelope for sessions', async () => {
+    const [current, other] = await registerAndLogin(app, 'sessions-default@example.com');
+    if (current === undefined || other === undefined) {
+      throw new Error('missing session ids');
+    }
+    const envelope = await listSessions(app, current);
+    expect(envelope.meta).toEqual({
+      page: 1,
+      limit: 20,
+      total: 2,
+      totalPages: 1,
+      hasNext: false,
+      hasPrev: false,
+    });
+    expect(envelope.data).toHaveLength(2);
+    expect(envelope.data.map((session) => session.id)).toEqual(
+      expect.arrayContaining([toPublicSessionId(current), toPublicSessionId(other)]),
+    );
+  });
+
+  it('slices sessions by page and limit', async () => {
+    const [current] = await registerAndLogin(app, 'sessions-page@example.com');
+    if (current === undefined) {
+      throw new Error('missing session id');
+    }
+    const all = await listSessions(app, current);
+    const first = await listSessions(app, current, '?page=1&limit=1');
+    const second = await listSessions(app, current, '?page=2&limit=1');
+    expect(first.meta).toEqual({
+      page: 1,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+      hasNext: true,
+      hasPrev: false,
+    });
+    expect(second.meta).toEqual({
+      page: 2,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+      hasNext: false,
+      hasPrev: true,
+    });
+    expect(second.data).toEqual([all.data[1]]);
+    expect(second.data[0]?.id).not.toBe(first.data[0]?.id);
+  });
+
+  it('rejects invalid session pagination parameters', async () => {
+    const [current] = await registerAndLogin(app, 'sessions-invalid@example.com');
+    if (current === undefined) {
+      throw new Error('missing session id');
+    }
+    for (const query of ['?page=0', '?page=1.5', '?limit=0', '?limit=101', '?limit=abc']) {
+      const response = await app.request(`/api/v1/auth/sessions${query}`, {
+        headers: { 'x-session-id': current },
+      });
+      expect(response.status).toBe(422);
+      expect(objectOf(response.body).code).toBe('SYSTEM.VALIDATION_FAILED');
+    }
+  });
+
+  it('revokes an owned session by its public reference', async () => {
+    const [current, other] = await registerAndLogin(app, 'revoke@example.com');
+    if (current === undefined || other === undefined) {
+      throw new Error('missing session ids');
+    }
+    const publicSessionId = toPublicSessionId(other);
+    const response = await app.request(`/api/v1/auth/sessions/${publicSessionId}`, {
+      method: 'DELETE',
+      headers: { 'x-session-id': current },
+    });
+    expect(response.status).toBe(204);
+    expect(response.text).toBe('');
+    const store = runtimeOf(app.app).sessionStore!;
+    expect(await store.findById(other)).toBeNull();
+    expect(await store.findById(current)).not.toBeNull();
+  });
+
+  it('rejects revocation of the current session', async () => {
+    const [current] = await registerAndLogin(app, 'current@example.com');
+    if (current === undefined) {
+      throw new Error('missing session id');
+    }
+    const publicSessionId = toPublicSessionId(current);
+    const response = await app.request(`/api/v1/auth/sessions/${publicSessionId}`, {
+      method: 'DELETE',
+      headers: { 'x-session-id': current },
+    });
+    expect(response.status).toBe(422);
+    expect(objectOf(response.body).code).toBe('SYSTEM.VALIDATION_FAILED');
+    expect(await runtimeOf(app.app).sessionStore!.findById(current)).not.toBeNull();
   });
 });

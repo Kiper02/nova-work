@@ -1,13 +1,16 @@
-import { toaster, type Toaster } from '../ui/toaster.js';
+'use client';
+
+import { toast } from '../ui/toaster';
+import { apiErrorMessage } from './api-error';
 
 export type ApiErrorToastHandler = (error: unknown) => void;
 
-export function useApiErrorToast(instance: Toaster = toaster): ApiErrorToastHandler {
+export function useApiErrorToast(): ApiErrorToastHandler {
   return (error: unknown): void => {
-    instance.showApiError(error);
+    toast.error('Request failed', { description: apiErrorMessage(error) });
   };
 }
 
 export function showApiErrorToast(error: unknown): void {
-  useApiErrorToast()(error);
+  toast.error(apiErrorMessage(error));
 }

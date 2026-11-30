@@ -1,56 +1,45 @@
-import {
-  GlobalExceptionFilter,
-  type ErrorTrackerPort,
-} from './Presentation/Http/Filters/GlobalExceptionFilter.js';
-import {
-  LocalizationService,
-  type Locale,
-} from './Presentation/Http/Filters/LocalizationService.js';
-import type { LoggerPort } from './Core/Ports/LoggerPort.js';
+import 'reflect-metadata';
+import { Module, type DynamicModule } from '@nestjs/common';
+import { InfrastructureModule } from './infrastructure/infrastructure.module.js';
+import type { AppRuntimeLike } from './infrastructure/bootstrap/runtime.js';
+import { AuthModule } from './modules/auth.module.js';
+import { FallbackController } from './presentation/http/controllers/fallback.controller.js';
+import { HealthController } from './presentation/http/controllers/health.controller.js';
+import { OAuthModule } from './modules/oauth.module.js';
+import { PaymentsModule } from './modules/payments.module.js';
+import { SessionsModule } from './modules/session.module.js';
+import { StorageModule } from './modules/storage.module.js';
+import { UsersModule } from './modules/user.module.js';
+import { TaskModule } from './modules/task.module.js';
+import { TaskResponseModule } from './modules/task-response.module.js';
+import { AgreementModule } from './modules/agreement.module.js';
+import { ConversationModule } from './modules/conversation.module.js';
 
-export interface AppModuleProviders {
-  readonly localization: LocalizationService;
-  readonly exceptionFilter: GlobalExceptionFilter;
-}
+@Module({
+  controllers: [FallbackController],
+})
+class FallbackModule {}
 
-export interface AppModuleOptions {
-  readonly defaultLocale?: Locale | undefined;
-  readonly localization?: LocalizationService | undefined;
-  readonly logger?: LoggerPort | undefined;
-  readonly tracker?: ErrorTrackerPort | undefined;
-}
-
+@Module({})
 export class AppModule {
-  readonly modules: unknown[] = [];
-  private currentProviders: AppModuleProviders;
-
-  constructor(options: AppModuleOptions = {}) {
-    const defaultLocale = options.defaultLocale ?? 'EN';
-    const localization =
-      options.localization ?? new LocalizationService({ defaultLocale, logger: options.logger });
-    const exceptionFilter = new GlobalExceptionFilter({
-      localization,
-      defaultLocale,
-      logger: options.logger,
-      tracker: options.tracker,
-    });
-    this.currentProviders = { localization, exceptionFilter };
-  }
-
-  get providers(): AppModuleProviders {
-    return this.currentProviders;
-  }
-
-  register(module: unknown): void {
-    this.modules.push(module);
-  }
-
-  registerLocalization(localization: LocalizationService): void {
-    this.currentProviders.exceptionFilter.setLocalization(localization);
-    this.currentProviders = { ...this.currentProviders, localization };
-  }
-
-  registerErrorProvider(exceptionFilter: GlobalExceptionFilter): void {
-    this.currentProviders = { ...this.currentProviders, exceptionFilter };
+  static forRoot(runtime: AppRuntimeLike): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        InfrastructureModule.forRoot(runtime),
+        AuthModule,
+        UsersModule,
+        SessionsModule,
+        OAuthModule,
+        PaymentsModule,
+        StorageModule,
+        TaskModule,
+        TaskResponseModule,
+        AgreementModule,
+        ConversationModule,
+        FallbackModule,
+      ],
+      controllers: [HealthController],
+    };
   }
 }

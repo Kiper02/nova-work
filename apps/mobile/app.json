@@ -4,6 +4,7 @@
     "slug": "nova-work-mobile",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic"
+    "userInterfaceStyle": "automatic",
+    "entryPoint": "./src/app.tsx"
   }
 }

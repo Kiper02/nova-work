@@ -1,13 +1,18 @@
-export interface WebNextConfig {
-  readonly reactStrictMode: boolean;
-  readonly poweredByHeader: boolean;
-  readonly apiBaseUrl: string;
-}
+import type { NextConfig } from 'next';
 
-export const nextConfig: WebNextConfig = {
+const backendUrl = process.env['BACKEND_URL'] ?? 'http://localhost:3001';
+
+const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  apiBaseUrl: '/api/v1',
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: `${backendUrl}/api/:path*`,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

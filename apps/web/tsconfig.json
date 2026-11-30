@@ -8,9 +8,11 @@
     "rootDir": "../..",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
     "paths": {
-      "@shared/*": ["packages/shared/src/*"],
-      "@/*": ["apps/web/src/*"]
+      "@shared/*.js": ["../../packages/shared/src/*.ts", "../../packages/shared/src/*.tsx"],
+      "@shared/*": ["../../packages/shared/src/*.ts", "../../packages/shared/src/*.tsx"],
+      "@/*": ["src/*", "src/*.ts", "src/*.tsx"]
     }
   },
   "include": [

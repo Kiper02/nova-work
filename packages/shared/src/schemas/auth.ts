@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { localeSchema } from './locale.js';
+import { localeSchema } from './locale';
 
 export const EmailSchema = z
   .string()
@@ -29,6 +29,10 @@ export const loginSchema = LoginRequestSchema.extend({
   clientType: z.literal('WEB'),
 });
 
+export const mobileLoginSchema = LoginRequestSchema.extend({
+  clientType: z.literal('MOBILE'),
+});
+
 export const registerSchema = RegisterRequestSchema;
 
 export const UserDtoSchema = z.object({
@@ -36,6 +40,8 @@ export const UserDtoSchema = z.object({
   email: EmailSchema,
   locale: localeSchema,
 });
+
+export const profileSchema = UserDtoSchema;
 
 export const LoginSessionDtoSchema = z.object({
   expiresAt: z.string().datetime(),

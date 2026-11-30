@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES, type Locale } from '@shared/constants/index.js';
+import { SUPPORTED_LOCALES, type Locale } from '@shared/constants/index';
 
 export interface AuthUser {
   readonly id: string;

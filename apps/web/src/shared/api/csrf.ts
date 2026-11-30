@@ -1,6 +1,7 @@
-import { CSRF_HEADER_NAME } from '../../../../../packages/shared/src/constants/index.js';
+import { CSRF_HEADER_NAME } from '../../../../../packages/shared/src/constants/index';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const CSRF_STORAGE_KEY = 'nova-work.csrf-token';
 
 export interface CsrfTokenStore {
   get(): string | null;
@@ -21,6 +22,60 @@ export class InMemoryCsrfTokenStore implements CsrfTokenStore {
 
   clear(): void {
     this.token = null;
+  }
+}
+
+export class SessionCsrfTokenStore implements CsrfTokenStore {
+  private readonly fallback = new InMemoryCsrfTokenStore();
+
+  get(): string | null {
+    const storage = this.storage();
+    if (storage !== null) {
+      try {
+        const token = storage.getItem(CSRF_STORAGE_KEY);
+        if (token !== null) {
+          return token;
+        }
+      } catch {
+        return this.fallback.get();
+      }
+    }
+    return this.fallback.get();
+  }
+
+  set(token: string): void {
+    this.fallback.set(token);
+    const storage = this.storage();
+    if (storage !== null) {
+      try {
+        storage.setItem(CSRF_STORAGE_KEY, token);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  clear(): void {
+    this.fallback.clear();
+    const storage = this.storage();
+    if (storage !== null) {
+      try {
+        storage.removeItem(CSRF_STORAGE_KEY);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  private storage(): Storage | null {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    try {
+      return window.sessionStorage;
+    } catch {
+      return null;
+    }
   }
 }
 

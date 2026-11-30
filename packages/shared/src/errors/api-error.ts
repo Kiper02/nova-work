@@ -1,4 +1,17 @@
-import type { ErrorContextDto } from '../dto/common.js';
+import { z } from 'zod';
+import type { ErrorContextDto } from '../dto/common';
+
+export const ErrorContextSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
+export const ApiErrorEnvelopeSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  context: ErrorContextSchema.optional(),
+  correlationId: z.string().min(1),
+});
 
 export interface ApiErrorEnvelope {
   readonly code: string;
@@ -8,13 +21,5 @@ export interface ApiErrorEnvelope {
 }
 
 export function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const code = Reflect.get(value, 'code');
-  const message = Reflect.get(value, 'message');
-  const correlationId = Reflect.get(value, 'correlationId');
-  return (
-    typeof code === 'string' && typeof message === 'string' && typeof correlationId === 'string'
-  );
+  return ApiErrorEnvelopeSchema.safeParse(value).success;
 }

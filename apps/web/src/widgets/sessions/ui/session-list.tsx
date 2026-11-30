@@ -1,51 +1,52 @@
-export interface SessionListItem {
-  readonly id: string;
-  readonly deviceType: 'WEB' | 'MOBILE';
-  readonly ip: string;
-  readonly userAgent: string;
-  readonly createdAt: string;
-  readonly lastActivityAt: string;
-  readonly locale: 'EN' | 'RU';
-}
+'use client';
+
+import type { PublicSessionDto } from '@shared/dto/session';
+import type * as React from 'react';
+import { Button } from '../../../shared/ui/button';
 
 export interface SessionListProps {
-  readonly sessions: readonly SessionListItem[];
+  readonly sessions: readonly PublicSessionDto[];
   readonly onRevoke: (sessionId: string) => void | Promise<void>;
-  readonly currentSessionLabel?: string;
+  readonly currentSessionId?: string;
 }
 
-export interface SessionListViewItem {
-  readonly key: string;
-  readonly label: string;
-  readonly canRevoke: boolean;
-  readonly meta: string;
-}
+export function SessionList({
+  sessions,
+  onRevoke,
+  currentSessionId,
+}: SessionListProps): React.JSX.Element {
+  if (sessions.length === 0) {
+    return <p className="text-sm text-slate-500">No active sessions.</p>;
+  }
 
-export function mapSessionsToView(props: SessionListProps): readonly SessionListViewItem[] {
-  const currentLabel = props.currentSessionLabel ?? 'Current session';
-  return props.sessions.map((session) => {
-    const isCurrent = session.id === 'current';
-    return {
-      key: session.id,
-      label: isCurrent ? currentLabel : `${session.deviceType} session`,
-      canRevoke: !isCurrent,
-      meta: `${session.ip} · ${session.userAgent} · ${session.lastActivityAt}`,
-    };
-  });
-}
-
-export function renderSessionList(props: SessionListProps): string {
-  return mapSessionsToView(props)
-    .map((item) => `${item.label} [${item.canRevoke ? 'revoke' : 'active'}] ${item.meta}`)
-    .join('\n');
-}
-
-export function createSessionList(props: SessionListProps): {
-  readonly items: readonly SessionListViewItem[];
-  readonly revoke: (sessionId: string) => void | Promise<void>;
-} {
-  return {
-    items: mapSessionsToView(props),
-    revoke: props.onRevoke,
-  };
+  return (
+    <ul className="divide-y divide-slate-200">
+      {sessions.map((session) => {
+        const isCurrent = session.id === currentSessionId;
+        return (
+          <li className="flex items-center justify-between gap-4 py-3" key={session.id}>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-900">
+                {session.deviceType} · {session.ip}
+              </p>
+              <p className="truncate text-xs text-slate-500">{session.userAgent}</p>
+              <p className="text-xs text-slate-400">
+                Last activity: {new Date(session.lastActivityAt).toLocaleString()}
+              </p>
+            </div>
+            <Button
+              disabled={isCurrent}
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void onRevoke(session.id);
+              }}
+            >
+              {isCurrent ? 'Current' : 'Revoke'}
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }

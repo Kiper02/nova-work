@@ -60,7 +60,7 @@ describe('mobile FSD boundaries', () => {
     expect(violations).toEqual([]);
   });
 
-  it('keeps network access inside shared/api and never imports UI frameworks in TSX', () => {
+  it('keeps network access inside shared/api for all presentation layers', () => {
     const violations: string[] = [];
     for (const file of files) {
       const content = readFileSync(file, 'utf8');
@@ -70,14 +70,6 @@ describe('mobile FSD boundaries', () => {
         /(?<!\.)\bfetch\s*\(|XMLHttpRequest/.test(content)
       ) {
         violations.push(`${relativePath}: direct network call`);
-      }
-      if (file.endsWith('.tsx')) {
-        if (/from ['"](?:react|react-native|expo|@tanstack\/|react-hook-form)/.test(content)) {
-          violations.push(`${relativePath}: UI framework import`);
-        }
-        if (/(?<![\w$])<[a-zA-Z][a-zA-Z0-9-]*[\s/>]/.test(content)) {
-          violations.push(`${relativePath}: JSX markup`);
-        }
       }
     }
     expect(violations).toEqual([]);

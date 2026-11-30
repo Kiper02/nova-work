@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from '../constants/index.js';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from '../constants/index';
 
 export const localeSchema = z.enum(SUPPORTED_LOCALES);
 

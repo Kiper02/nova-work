@@ -102,6 +102,92 @@ export const idempotencyKeySchema = z
   .max(128)
   .regex(/^[A-Za-z0-9_.:-]+$/);
 
+export const createEscrowDealSchema = z
+  .object({
+    taskId: z.string().uuid(),
+    proposalId: z.string().uuid(),
+    beneficiaryId: z.string().uuid(),
+    amountMinor: z.number().int().positive().safe(),
+    currency: paymentCurrencySchema,
+    platformFeeMinor: z.number().int().nonnegative().safe(),
+  })
+  .strict()
+  .refine((value) => value.platformFeeMinor < value.amountMinor, {
+    message: 'platformFeeMinor must be less than amountMinor',
+    path: ['platformFeeMinor'],
+  });
+
+export const releaseEscrowDealSchema = z
+  .object({
+    taskId: z.string().uuid().optional(),
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
+
+const beneficiarySubjectType = z.enum([
+  'INDIVIDUAL',
+  'SELF_EMPLOYED',
+  'SOLE_PROPRIETOR',
+  'LEGAL_ENTITY',
+]);
+
+const beneficiaryVerificationStatus = z.enum(['PENDING', 'VERIFIED', 'REJECTED']);
+
+export const BeneficiaryDtoSchema = z
+  .object({
+    id: identifier,
+    userId: identifier,
+    subjectType: beneficiarySubjectType,
+    verificationStatus: beneficiaryVerificationStatus,
+    providerExternalId: z.string().nullable(),
+    requisiteSummary: z
+      .object({
+        holder: z.string(),
+        accountMask: z.string(),
+        bankName: z.string(),
+      })
+      .strict(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .strict();
+
+export const BeneficiaryListDtoSchema = z.array(BeneficiaryDtoSchema);
+
+export const DealSplitDtoSchema = z
+  .object({
+    id: identifier,
+    dealId: identifier,
+    beneficiaryId: identifier,
+    amountMinor: z.number().int().positive().safe(),
+    status: z.enum(['PENDING', 'PAID', 'FAILED']),
+  })
+  .strict();
+
+export const DealDtoSchema = z
+  .object({
+    id: identifier,
+    userId: identifier,
+    taskId: identifier.nullable().optional(),
+    proposalId: identifier.nullable().optional(),
+    beneficiaryId: identifier.nullable().optional(),
+    nominalAccountId: z.string(),
+    amountMinor: z.number().int().positive().safe(),
+    currency: paymentCurrencySchema,
+    platformFeeMinor: z.number().int().nonnegative().safe(),
+    netPayoutMinor: z.number().int().nonnegative().safe(),
+    status: z.enum(['CREATED', 'HELD', 'SPLIT', 'PAID', 'FAILED', 'CANCELLED']),
+    heldAt: z.string().nullable().optional(),
+    releasedAt: z.string().nullable().optional(),
+    failureReason: z.string().nullable().optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    splits: z.array(DealSplitDtoSchema).default([]),
+  })
+  .strict();
+
 export type CreateBeneficiarySchemaInput = z.infer<typeof createBeneficiarySchema>;
 export type CreateDealSchemaInput = z.infer<typeof createDealSchema>;
 export type SplitDealSchemaInput = z.infer<typeof splitDealSchema>;
+export type CreateEscrowDealSchemaInput = z.infer<typeof createEscrowDealSchema>;
+export type ReleaseEscrowDealSchemaInput = z.infer<typeof releaseEscrowDealSchema>;

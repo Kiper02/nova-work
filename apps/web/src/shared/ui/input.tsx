@@ -1,25 +1,21 @@
-export interface InputProps {
-  readonly name: string;
-  readonly label: string;
-  readonly type?: 'text' | 'email' | 'password';
-  readonly value?: string;
-  readonly error?: string;
-}
+'use client';
 
-export interface InputView {
-  readonly tag: 'input';
-  readonly name: string;
-  readonly type: 'text' | 'email' | 'password';
-  readonly value: string;
-  readonly describedBy: string;
-}
+import * as React from 'react';
+import { cn } from './cn';
 
-export function Input(props: InputProps): InputView {
-  return {
-    tag: 'input',
-    name: props.name,
-    type: props.type ?? 'text',
-    value: props.value ?? '',
-    describedBy: props.error === undefined ? '' : `${props.name}-error`,
-  };
-}
+export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
+
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ className, type = 'text', ...props }, ref) => (
+    <input
+      className={cn(
+        'flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+      type={type}
+      ref={ref}
+      {...props}
+    />
+  ),
+);
+Input.displayName = 'Input';

@@ -109,15 +109,39 @@ export interface DealSplitDto {
 export interface DealDto {
   readonly id: string;
   readonly userId: string;
+  readonly taskId?: string | null;
+  readonly proposalId?: string | null;
+  readonly beneficiaryId?: string | null;
   readonly nominalAccountId: string;
   readonly amountMinor: number;
   readonly currency: string;
   readonly platformFeeMinor: number;
   readonly netPayoutMinor: number;
   readonly status: PaymentDealStatus;
+  readonly heldAt?: string | null;
+  readonly releasedAt?: string | null;
+  readonly failureReason?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly splits: readonly DealSplitDto[];
+}
+
+export interface CreateEscrowDealRequestDto {
+  readonly taskId: string;
+  readonly proposalId: string;
+  readonly beneficiaryId: string;
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly platformFeeMinor: number;
+}
+
+export interface ReleaseEscrowDealRequestDto {
+  readonly taskId?: string;
+  readonly reason?: string;
+}
+
+export interface ReleaseEscrowDealResultDto {
+  readonly deal: DealDto;
 }
 
 export interface GatewayOperationResultDto {

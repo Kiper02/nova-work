@@ -1,120 +1,96 @@
-import { describe, expect, it } from 'vitest';
-import { createApp } from '../../src/main.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import {
-  GlobalExceptionFilter,
-  type ExceptionResponse,
-} from '../../src/Presentation/Http/Filters/GlobalExceptionFilter.js';
-import type {
-  HttpRequestLike,
-  RouteHandler,
-  RouteResult,
-} from '../../src/Presentation/Http/RouteRegistry.js';
-import { registerSessionsModule } from '../../src/Modules/SessionsModule.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, runtimeOf, type TestApp } from '../support/test-app.factory.js';
+import { toPublicSessionId } from '../../src/core/domain/Session/value-objects/public-session-id.js';
 
-const filter = new GlobalExceptionFilter();
-async function call(
-  handler: RouteHandler | null,
-  req: HttpRequestLike,
-): Promise<RouteResult | ExceptionResponse> {
-  if (handler === null) throw new Error('handler missing');
-  try {
-    return await handler(req);
-  } catch (error) {
-    const f = filter.handle(error, { headers: req.headers ?? {} });
-    return { status: f.status, body: f.body };
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
   }
+  return value as Record<string, unknown>;
 }
 
-function register(config = loadConfiguration({ DEFAULT_LOCALE: 'EN' })) {
-  const app = createApp(config);
-  const localization = new LocalizationService({ defaultLocale: config.DEFAULT_LOCALE });
-  const dispatcher = new PostCommitDispatcher();
-  const unitOfWork = new TypeOrmLikeUnitOfWorkAdapter(dispatcher);
-  const sessionStore = new RedisLikeSessionStore();
-  const context = {
-    config,
-    routes: app.routes,
-    logger: app.logger,
-    localization,
-    dispatcher,
-    unitOfWork,
-    sessionStore,
-  } as unknown as Parameters<typeof registerSessionsModule>[0];
-  registerSessionsModule(context);
-  return { app, sessionStore };
+async function register(app: TestApp, email: string): Promise<void> {
+  const response = await app.request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { email, password: 'correct-horse-battery' },
+  });
+  expect(response.status).toBe(201);
 }
 
-async function seed(sessionStore: RedisLikeSessionStore) {
-  const now = Date.now();
-  await sessionStore.save({
-    sessionId: 'sess-current',
-    userId: 'user-1',
-    expiresAt: new Date(now + 60_000).toISOString(),
-    createdAt: new Date(now).toISOString(),
-    lastActivityAt: new Date(now).toISOString(),
-    ip: '1.1.1.1',
-    userAgent: 'a',
-    clientType: 'WEB',
-    locale: 'EN',
+async function login(app: TestApp, email: string, userAgent: string): Promise<string> {
+  const response = await app.request('/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'user-agent': userAgent },
+    body: { email, password: 'correct-horse-battery', clientType: 'MOBILE' },
   });
-  await sessionStore.save({
-    sessionId: 'sess-other',
-    userId: 'user-1',
-    expiresAt: new Date(now + 60_000).toISOString(),
-    createdAt: new Date(now).toISOString(),
-    lastActivityAt: new Date(now).toISOString(),
-    ip: '2.2.2.2',
-    userAgent: 'b',
-    clientType: 'MOBILE',
-    locale: 'EN',
+  expect(response.status).toBe(200);
+  return String(objectOf(objectOf(response.body).session).id);
+}
+
+async function publicSessions(app: TestApp, sessionId: string): Promise<string[]> {
+  const response = await app.request('/api/v1/auth/sessions', {
+    headers: { 'x-session-id': sessionId },
   });
-  await sessionStore.save({
-    sessionId: 'sess-foreign',
-    userId: 'user-2',
-    expiresAt: new Date(now + 60_000).toISOString(),
-    createdAt: new Date(now).toISOString(),
-    lastActivityAt: new Date(now).toISOString(),
-    ip: '3.3.3.3',
-    userAgent: 'c',
-    clientType: 'WEB',
-    locale: 'EN',
-  });
+  expect(response.status).toBe(200);
+  const body = objectOf(response.body);
+  if (!Array.isArray(body.data)) {
+    throw new Error('expected paginated session response');
+  }
+  return (body.data as Array<{ id: string }>).map((session) => session.id);
 }
 
 describe('session revocation integration', () => {
+  let app: TestApp;
+
+  beforeEach(async () => {
+    app = await createTestApp();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
   it('revokes owned session immediately and keeps current session valid', async () => {
-    const { app, sessionStore } = register();
-    await seed(sessionStore);
-    const revoke = app.routes.match('DELETE', '/api/v1/auth/sessions/sess-other');
-    const result = await call(revoke, {
+    const email = 'owner@example.com';
+    await register(app, email);
+    const current = await login(app, email, 'agent-one');
+    const owned = await login(app, email, 'agent-two');
+    const currentPublicId = toPublicSessionId(current);
+    const ownedPublicId = toPublicSessionId(owned);
+    expect(await publicSessions(app, current)).toEqual(
+      expect.arrayContaining([currentPublicId, ownedPublicId]),
+    );
+
+    const response = await app.request(`/api/v1/auth/sessions/${ownedPublicId}`, {
       method: 'DELETE',
-      url: '/api/v1/auth/sessions/sess-other',
-      headers: { 'x-session-id': 'sess-current' },
-      cookies: {},
-      body: undefined,
+      headers: { 'x-session-id': current },
     });
-    expect(result.status).toBe(200);
-    expect(await sessionStore.findById('sess-other')).toBeNull();
-    expect(await sessionStore.findById('sess-current')).not.toBeNull();
+    expect(response.status).toBe(204);
+
+    const store = runtimeOf(app.app).sessionStore!;
+    expect(await store.findById(owned)).toBeNull();
+    expect(await store.findById(current)).not.toBeNull();
+    expect(await publicSessions(app, current)).toEqual([currentPublicId]);
   });
 
   it('rejects cross-user revocation', async () => {
-    const { app, sessionStore } = register();
-    await seed(sessionStore);
-    const revoke = app.routes.match('DELETE', '/api/v1/auth/sessions/sess-foreign');
-    const result = await call(revoke, {
+    const currentEmail = 'current@example.com';
+    const foreignEmail = 'foreign@example.com';
+    await register(app, currentEmail);
+    await register(app, foreignEmail);
+    const current = await login(app, currentEmail, 'agent-one');
+    const foreign = await login(app, foreignEmail, 'agent-two');
+    const foreignPublicId = toPublicSessionId(foreign);
+    expect(await publicSessions(app, foreign)).toContain(foreignPublicId);
+
+    const response = await app.request(`/api/v1/auth/sessions/${foreignPublicId}`, {
       method: 'DELETE',
-      url: '/api/v1/auth/sessions/sess-foreign',
-      headers: { 'x-session-id': 'sess-current' },
-      cookies: {},
-      body: undefined,
+      headers: { 'x-session-id': current },
     });
-    expect(result.status).toBe(403);
-    expect(await sessionStore.findById('sess-foreign')).not.toBeNull();
+    expect(response.status).toBe(403);
+    const me = await app.request('/api/v1/auth/me', {
+      headers: { 'x-session-id': foreign },
+    });
+    expect(me.status).toBe(200);
   });
 });

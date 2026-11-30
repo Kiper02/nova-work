@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ClientTypeSchema } from './auth.js';
+import { ClientTypeSchema } from './auth';
 
 export const PublicSessionDtoSchema = z.object({
   id: z.string().uuid(),

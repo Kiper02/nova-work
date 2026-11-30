@@ -16,19 +16,21 @@ shared contracts.
 1. Install Node.js LTS, pnpm and Docker with the Compose plugin.
 2. Copy the secret-free template: `cp .env.example .env`.
 3. Install dependencies: `pnpm install`.
-4. Start PostgreSQL, Redis and MinIO: `docker compose up -d --wait`.
-   The `minio-init` service creates `MINIO_PUBLIC_BUCKET` and
-   `MINIO_PRIVATE_BUCKET` with `mc mb --ignore-existing`, so repeated starts are
-   safe.
+4. Start PostgreSQL and Redis: `docker compose up -d --wait`.
+   Start the local S3-compatible service explicitly with
+   `docker compose --profile storage up -d --build minio minio-init`. Its image
+   is built from Alpine packages, and `minio-init` creates `S3_PUBLIC_BUCKET`
+   and `S3_PRIVATE_BUCKET` with `mc mb --ignore-existing`.
 5. Apply migrations: `pnpm --filter backend migration:run`.
-6. Start the applications: `pnpm dev`.
+6. Start the applications: `pnpm dev`. Backend listens on
+   `http://localhost:3001`, web on `http://localhost:3002`.
 
 The backend answers `GET /health`. The environment template is validated by the
 backend unit suite (`pnpm --filter backend test`) and can be checked directly
-with `node apps/backend/dist/src/core/config/env.self-check.js` after a build.
-The bucket initializer is idempotent and can be rerun with
-`node apps/backend/dist/src/core/storage/scripts/ensure-buckets.js` after
-`pnpm --filter backend build`.
+with `node apps/backend/dist/apps/backend/src/Infrastructure/Configuration/EnvironmentSelfCheck.js`
+after a build. The bucket initializer is idempotent and can be rerun with
+`node apps/backend/dist/apps/backend/src/Infrastructure/Storage/EnsureBuckets.js`
+after `pnpm --filter backend build`.
 
 Never commit real credentials: placeholder values such as `change-me-local-only`
 and `replace-with-*` are intentional and the self-check rejects committed

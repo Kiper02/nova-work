@@ -9,4 +9,7 @@ coverage/
 .env.*.local
 *.log
 *.tsbuildinfo
+build/
+.env*
+!.env.example
 .DS_Store

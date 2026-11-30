@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLogEvent } from '../../src/Core/Domain/Shared/Events/LogEvent.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { AxiomSubscriber } from '../../src/Infrastructure/Logging/Subscribers/AxiomLogSubscriber.js';
-import { ConsoleLogSubscriber } from '../../src/Infrastructure/Logging/Subscribers/ConsoleLogSubscriber.js';
-import { S3BatchSubscriber } from '../../src/Infrastructure/Logging/Subscribers/S3BatchLogSubscriber.js';
+import { createLogEvent, type LogEvent } from '../../src/core/domain/Shared/events/log-event.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
+import { AxiomSubscriber } from '../../src/infrastructure/adapters/logging/axiom.subscriber.js';
+import { ConsoleLogSubscriber } from '../../src/infrastructure/adapters/logging/console.subscriber.js';
+import { S3BatchSubscriber } from '../../src/infrastructure/adapters/logging/s3-batch.subscriber.js';
 
 describe('logging', () => {
   it('creates structured log events with all data-model fields and redacts payload', () => {
@@ -33,6 +33,31 @@ describe('logging', () => {
       sessionId: '[REDACTED]',
       nested: { requisites: '[REDACTED]', safe: 'ok' },
     });
+  });
+
+  it('emits explicit levels through object calls', () => {
+    const logger = new LoggerService();
+    const received: LogEvent[] = [];
+    logger.subscribe({
+      name: 'capture',
+      onLog: (event) => {
+        received.push(event);
+      },
+    });
+
+    logger.debug({ eventType: 'debug.event', correlationId: 'corr-debug' });
+    logger.info({ eventType: 'info.event', correlationId: 'corr-info', payload: { ok: true } });
+    logger.warn({ eventType: 'warn.event', correlationId: 'corr-warn' });
+    logger.error({ eventType: 'error.event', correlationId: 'corr-error' });
+
+    expect(received.map((event) => event.level)).toEqual(['DEBUG', 'INFO', 'WARN', 'ERROR']);
+    expect(received[1]?.payload).toEqual({ ok: true });
+    expect(received.map((event) => event.correlationId)).toEqual([
+      'corr-debug',
+      'corr-info',
+      'corr-warn',
+      'corr-error',
+    ]);
   });
 
   it('preserves correlationId through logger emission and subscriber delivery', () => {

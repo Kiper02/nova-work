@@ -1,43 +1,25 @@
-import type { ZodType } from 'zod';
-import { clientErrorMessage } from '../../../shared/api/typed-request.js';
-import { useZodForm } from '../../../shared/forms/use-zod-form.js';
-import type { AuthApi, LoginInput, LoginResult } from '../../../entities/user/api/auth-api.js';
+'use client';
 
-export interface LoginFeatureOptions {
-  readonly api: AuthApi;
-  readonly schema: ZodType<LoginInput>;
-  readonly onError: (message: string) => void;
-}
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { authApi, type LoginInput, type LoginResult } from '../../../entities/user/api/auth-api.js';
+import { headerTransport } from '../../../shared/api/client.js';
+import { showApiError } from '../../../shared/api/show-api-error.js';
+import { invalidateAfterMutation } from '../../../shared/query/invalidation.js';
 
-export interface LoginAttempt {
-  readonly ok: boolean;
-  readonly result?: LoginResult;
-  readonly fieldErrors: Readonly<Record<string, readonly string[]>>;
-}
-
-export interface LoginFeature {
-  submit(input: unknown): Promise<LoginAttempt>;
-}
-
-export function createLoginFeature(options: LoginFeatureOptions): LoginFeature {
-  const form = useZodForm(options.schema);
-  return {
-    async submit(input: unknown): Promise<LoginAttempt> {
-      const validation = form.validate(input);
-      if (!validation.success || validation.data === undefined) {
-        return { ok: false, fieldErrors: validation.fieldErrors };
+export function useLogin() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: LoginInput): Promise<LoginResult> => {
+      const result = await authApi.login(input);
+      if (result.session.id === undefined) {
+        throw new Error('Missing session identifier in login response');
       }
-      try {
-        const result = await options.api.login(validation.data);
-        return { ok: true, result, fieldErrors: {} };
-      } catch (error) {
-        options.onError(clientErrorMessage(error));
-        return { ok: false, fieldErrors: {} };
-      }
+      headerTransport.issue(result.session.id);
+      return result;
     },
-  };
-}
-
-export async function login(options: LoginFeatureOptions, input: unknown): Promise<LoginAttempt> {
-  return createLoginFeature(options).submit(input);
+    onSuccess: async (result) => {
+      await invalidateAfterMutation(client, 'login', result.user.id);
+    },
+    onError: showApiError,
+  });
 }

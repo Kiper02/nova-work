@@ -1,292 +1,298 @@
-import { describe, expect, it } from 'vitest';
-import type { AppContext } from '../../src/Modules/AppContext.js';
-import { CacheKeyRegistry } from '../../src/Core/Domain/Shared/Services/CacheKeyRegistry.js';
-import { RedisLikeCacheAdapter } from '../../src/Infrastructure/Cache/RedisCacheAdapter.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import { GlobalExceptionFilter } from '../../src/Presentation/Http/Filters/GlobalExceptionFilter.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import type { HttpRequestLike, RouteResult } from '../../src/Presentation/Http/RouteRegistry.js';
-import { RouteRegistry } from '../../src/Presentation/Http/RouteRegistry.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
-import { BeneficiaryVerificationStatuses } from '../../src/Core/Domain/PaymentDeal/Enums/PaymentStatus.js';
-import { transitionBeneficiary } from '../../src/Core/Domain/Beneficiary/Entities/Beneficiary.js';
-import {
-  registerPaymentsModule,
-  type PaymentsModuleRegistration,
-} from '../../src/Modules/PaymentsModule.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, runtimeOf, type TestApp } from '../support/test-app.factory.js';
+import { BeneficiaryVerificationStatuses } from '../../src/core/domain/Payment/enums/payment-status.js';
+import { BeneficiaryEntityService } from '../../src/core/domain/Payment/entities/beneficiary.entity.service.js';
 
-const USER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-
-function request(
-  method: string,
-  url: string,
-  body: unknown = undefined,
-  headers: Readonly<Record<string, string>> = {},
-): HttpRequestLike {
-  return { method, url, body, headers, cookies: {} };
+interface PaginationMetaView {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
 }
 
-function createHarness(): {
-  context: AppContext;
-  registration: PaymentsModuleRegistration;
-  filter: GlobalExceptionFilter;
-} {
-  const config = loadConfiguration({});
-  const routes = new RouteRegistry();
-  const localization = new LocalizationService({ defaultLocale: config.DEFAULT_LOCALE });
-  const dispatcher = new PostCommitDispatcher();
-  const logger = new LoggerService();
-  const context: AppContext = {
-    config,
-    routes,
-    logger,
-    localization,
-    dispatcher,
-    unitOfWork: new TypeOrmLikeUnitOfWorkAdapter(dispatcher),
-    sessionStore: new RedisLikeSessionStore(),
-  };
-  const registration = registerPaymentsModule(context, {
-    cache: new RedisLikeCacheAdapter(new CacheKeyRegistry()),
-    sessionResolver: async () => ({
-      sessionId: 'raw-session-must-not-leak',
-      userId: USER_ID,
-      expiresAt: '2099-01-01T00:00:00.000Z',
-      createdAt: '2026-11-28T00:00:00.000Z',
-      lastActivityAt: '2026-11-28T00:00:00.000Z',
-      ip: '127.0.0.1',
-      userAgent: 'test',
-      clientType: 'WEB',
-      locale: 'EN',
-    }),
-  });
-  return { context, registration, filter: new GlobalExceptionFilter(localization, 'EN') };
+interface BeneficiaryEnvelope {
+  data: Array<{ id: string }>;
+  meta: PaginationMetaView;
 }
 
-async function invoke(
-  context: AppContext,
-  method: string,
-  path: string,
-  req: HttpRequestLike,
-): Promise<RouteResult> {
-  const handler = context.routes.match(method, path);
-  if (handler === null) {
-    throw new Error(`No handler for ${method} ${path}`);
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
   }
-  return handler(req);
+  return value as Record<string, unknown>;
 }
 
-function failure(filter: GlobalExceptionFilter, error: unknown) {
-  return filter.handle(error, { headers: {}, correlationId: 'contract-correlation' });
+function beneficiaryEnvelopeOf(value: unknown): BeneficiaryEnvelope {
+  const body = objectOf(value);
+  if (!Array.isArray(body.data)) {
+    throw new Error('expected paginated beneficiary response');
+  }
+  return body as unknown as BeneficiaryEnvelope;
+}
+
+async function mobileSession(app: TestApp, email: string): Promise<string> {
+  const registered = await app.request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { email, password: 'correct-horse-battery' },
+  });
+  expect(registered.status).toBe(201);
+  const login = await app.request('/api/v1/auth/login', {
+    method: 'POST',
+    body: { email, password: 'correct-horse-battery', clientType: 'MOBILE' },
+  });
+  expect(login.status).toBe(200);
+  return String(objectOf(objectOf(login.body).session).id);
+}
+
+async function createBeneficiary(
+  app: TestApp,
+  sessionId: string,
+  externalId: string,
+  accountNumber = '9999888877776666',
+): Promise<string> {
+  const response = await app.request('/api/v1/payments/beneficiaries', {
+    method: 'POST',
+    headers: { 'x-session-id': sessionId, 'x-correlation-id': 'contract-correlation' },
+    body: {
+      subjectType: 'INDIVIDUAL',
+      requisites: {
+        fullName: 'Contract User',
+        taxId: '1234567890',
+        accountNumber,
+        bankName: 'Mock Bank',
+      },
+      providerExternalId: externalId,
+    },
+  });
+  expect(response.status).toBe(201);
+  return String(objectOf(response.body).id);
+}
+
+async function listBeneficiaries(
+  app: TestApp,
+  sessionId: string,
+  query = '',
+): Promise<BeneficiaryEnvelope> {
+  const response = await app.request(`/api/v1/payments/beneficiaries${query}`, {
+    headers: { 'x-session-id': sessionId },
+  });
+  expect(response.status).toBe(200);
+  return beneficiaryEnvelopeOf(response.body);
+}
+
+async function verifyBeneficiary(app: TestApp, beneficiaryId: string): Promise<void> {
+  const runtime = runtimeOf(app.app);
+  const beneficiary = await runtime.payments!.registry.findById(beneficiaryId);
+  if (beneficiary === null) {
+    throw new Error('beneficiary missing');
+  }
+  const verified = BeneficiaryEntityService.transitionBeneficiary(beneficiary, BeneficiaryVerificationStatuses.VERIFIED);
+  await runtime.unitOfWork!.run((unit) => runtime.payments!.registry.save(unit, verified));
+}
+
+async function createDeal(
+  app: TestApp,
+  sessionId: string,
+  beneficiaryId: string,
+  amountMinor = 10_000,
+): Promise<string> {
+  const response = await app.request('/api/v1/payments/deals', {
+    method: 'POST',
+    headers: { 'x-session-id': sessionId, 'x-correlation-id': 'contract-correlation' },
+    body: {
+      beneficiaryId,
+      amountMinor,
+      currency: 'USD',
+      platformFeeMinor: 500,
+    },
+  });
+  expect(response.status).toBe(201);
+  return String(objectOf(response.body).id);
 }
 
 describe('payments HTTP contract', () => {
-  it('registers all payment routes including dynamic deal paths', () => {
-    const { context, registration } = createHarness();
-    expect(context.routes.has('POST', '/api/v1/payments/beneficiaries')).toBe(true);
-    expect(context.routes.has('GET', '/api/v1/payments/beneficiaries')).toBe(true);
-    expect(context.routes.has('POST', '/api/v1/payments/deals')).toBe(true);
-    expect(
-      context.routes.match(
-        'POST',
-        '/api/v1/payments/deals/11111111-1111-4111-8111-111111111111/hold',
-      ),
-    ).not.toBeNull();
-    expect(
-      context.routes.match('GET', '/api/v1/payments/deals/11111111-1111-4111-8111-111111111111'),
-    ).not.toBeNull();
-    registration.dispose();
+  let app: TestApp;
+  let sessionId: string;
+
+  beforeEach(async () => {
+    app = await createTestApp();
+    sessionId = await mobileSession(app, 'payments@example.com');
+  });
+
+  afterEach(async () => {
+    await app.close();
   });
 
   it('runs the lifecycle and never exposes provider or session details', async () => {
-    const { context, registration, filter } = createHarness();
-    const rawRequisites = {
-      fullName: 'Contract User',
-      taxId: '1234567890',
-      accountNumber: '9999888877776666',
-      bankName: 'Mock Bank',
-    };
-    const createdBeneficiary = await invoke(
-      context,
-      'POST',
-      '/api/v1/payments/beneficiaries',
-      request(
-        'POST',
-        '/api/v1/payments/beneficiaries',
-        {
-          subjectType: 'INDIVIDUAL',
-          requisites: rawRequisites,
-          providerExternalId: 'contract-provider-ref',
-        },
-        { 'x-correlation-id': 'contract-correlation' },
-      ),
+    const accountNumber = '9999888877776666';
+    const beneficiaryId = await createBeneficiary(
+      app,
+      sessionId,
+      'contract-provider-ref',
+      accountNumber,
     );
-    expect(createdBeneficiary.status).toBe(201);
-    expect(JSON.stringify(createdBeneficiary.body)).not.toContain(rawRequisites.accountNumber);
-    expect(JSON.stringify(createdBeneficiary.body)).toContain('****6666');
+    const created = await app.request('/api/v1/payments/beneficiaries', {
+      headers: { 'x-session-id': sessionId },
+    });
+    expect(created.status).toBe(200);
+    const createdEnvelope = beneficiaryEnvelopeOf(created.body);
+    expect(createdEnvelope.meta).toEqual({
+      page: 1,
+      limit: 20,
+      total: 1,
+      totalPages: 1,
+      hasNext: false,
+      hasPrev: false,
+    });
+    expect(createdEnvelope.data).toHaveLength(1);
+    expect(JSON.stringify(created.body)).not.toContain(accountNumber);
+    expect(JSON.stringify(created.body)).toContain('****6666');
 
-    const beneficiary = await registration.registry.findById(
-      (createdBeneficiary.body as { readonly id: string }).id,
-    );
-    expect(beneficiary).not.toBeNull();
-    const verified = transitionBeneficiary(
-      beneficiary as NonNullable<typeof beneficiary>,
-      BeneficiaryVerificationStatuses.VERIFIED,
-    );
-    await context.unitOfWork.run((unit) => registration.registry.save(unit, verified));
+    await verifyBeneficiary(app, beneficiaryId);
+    const dealId = await createDeal(app, sessionId, beneficiaryId);
+    const createdDeal = await app.request(`/api/v1/payments/deals/${dealId}`, {
+      headers: { 'x-session-id': sessionId },
+    });
+    expect(objectOf(createdDeal.body)).toMatchObject({ status: 'CREATED', netPayoutMinor: 9_500 });
 
-    const beneficiaryList = await invoke(
-      context,
-      'GET',
-      '/api/v1/payments/beneficiaries',
-      request('GET', '/api/v1/payments/beneficiaries'),
-    );
-    expect(beneficiaryList.status).toBe(200);
-
-    const dealResult = await invoke(
-      context,
-      'POST',
-      '/api/v1/payments/deals',
-      request('POST', '/api/v1/payments/deals', {
-        beneficiaryId: verified.id,
-        amountMinor: 10_000,
-        currency: 'USD',
-        platformFeeMinor: 500,
-      }),
-    );
-    expect(dealResult.status).toBe(201);
-    const dealId = (dealResult.body as { readonly id: string }).id;
-    expect(dealResult.body).toMatchObject({ status: 'CREATED', netPayoutMinor: 9_500 });
-
-    const missingKey = request('POST', `/api/v1/payments/deals/${dealId}/hold`, {});
-    try {
-      await invoke(context, 'POST', `/api/v1/payments/deals/${dealId}/hold`, missingKey);
-      throw new Error('Expected idempotency failure');
-    } catch (error) {
-      const response = failure(filter, error);
-      expect(response.status).toBe(422);
-      expect(response.body.code).toBe('SYSTEM.VALIDATION_FAILED');
-      expect(response.body.message.length).toBeGreaterThan(0);
-    }
+    const missingKey = await app.request(`/api/v1/payments/deals/${dealId}/hold`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: {},
+    });
+    expect(missingKey.status).toBe(422);
+    expect(objectOf(missingKey.body).code).toBe('SYSTEM.VALIDATION_FAILED');
 
     const holdPath = `/api/v1/payments/deals/${dealId}/hold`;
-    const holdRequest = () =>
-      request('POST', holdPath, { note: 'contract' }, { 'Idempotency-Key': 'contract-hold-01' });
-    const held = await invoke(context, 'POST', holdPath, holdRequest());
-    expect(held.body).toMatchObject({ status: 'HELD' });
-    const replay = await invoke(context, 'POST', holdPath, holdRequest());
+    const holdOptions = {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId, 'idempotency-key': 'contract-hold-01' },
+      body: { note: 'contract' },
+    };
+    const held = await app.request(holdPath, holdOptions);
+    expect(objectOf(held.body).status).toBe('HELD');
+    const replay = await app.request(holdPath, holdOptions);
     expect(replay.body).toEqual(held.body);
 
-    const splitPath = `/api/v1/payments/deals/${dealId}/split`;
-    const split = await invoke(
-      context,
-      'POST',
-      splitPath,
-      request(
-        'POST',
-        splitPath,
-        { splits: [{ beneficiaryId: verified.id, amountMinor: 9_500 }] },
-        { 'idempotency-key': 'contract-split-01' },
-      ),
-    );
-    expect(split.body).toMatchObject({ status: 'SPLIT' });
+    const split = await app.request(`/api/v1/payments/deals/${dealId}/split`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId, 'idempotency-key': 'contract-split-01' },
+      body: { splits: [{ beneficiaryId, amountMinor: 9_500 }] },
+    });
+    expect(objectOf(split.body).status).toBe('SPLIT');
 
-    const payoutPath = `/api/v1/payments/deals/${dealId}/payout`;
-    const payout = await invoke(
-      context,
-      'POST',
-      payoutPath,
-      request('POST', payoutPath, {}, { 'idempotency-key': 'contract-payout-01' }),
-    );
-    expect(payout.body).toMatchObject({ status: 'PAID' });
+    const payout = await app.request(`/api/v1/payments/deals/${dealId}/payout`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId, 'idempotency-key': 'contract-payout-01' },
+      body: {},
+    });
+    expect(objectOf(payout.body).status).toBe('PAID');
 
-    const statusPath = `/api/v1/payments/deals/${dealId}`;
-    const status = await invoke(context, 'GET', statusPath, request('GET', statusPath));
-    expect(status.body).toMatchObject({ status: 'PAID' });
-    expect(JSON.stringify(status.body)).not.toContain('raw-session-must-not-leak');
-    registration.dispose();
+    const status = await app.request(`/api/v1/payments/deals/${dealId}`, {
+      headers: { 'x-session-id': sessionId },
+    });
+    expect(objectOf(status.body).status).toBe('PAID');
+    expect(status.text).not.toContain(sessionId);
+  });
+
+  it('returns the default pagination envelope for beneficiaries', async () => {
+    const firstId = await createBeneficiary(app, sessionId, 'default-ref-1', '1111000011110000');
+    const secondId = await createBeneficiary(app, sessionId, 'default-ref-2', '2222000022220000');
+    const envelope = await listBeneficiaries(app, sessionId);
+    expect(envelope.meta).toEqual({
+      page: 1,
+      limit: 20,
+      total: 2,
+      totalPages: 1,
+      hasNext: false,
+      hasPrev: false,
+    });
+    expect(envelope.data.map((beneficiary) => beneficiary.id)).toEqual(
+      expect.arrayContaining([firstId, secondId]),
+    );
+  });
+
+  it('slices owned beneficiaries by page and limit', async () => {
+    await createBeneficiary(app, sessionId, 'page-ref-1', '1111000011110000');
+    await createBeneficiary(app, sessionId, 'page-ref-2', '2222000022220000');
+    const foreignSessionId = await mobileSession(app, 'foreign-owner@example.com');
+    const foreignId = await createBeneficiary(
+      app,
+      foreignSessionId,
+      'foreign-ref',
+      '3333000033330000',
+    );
+
+    const all = await listBeneficiaries(app, sessionId);
+    const first = await listBeneficiaries(app, sessionId, '?page=1&limit=1');
+    const second = await listBeneficiaries(app, sessionId, '?page=2&limit=1');
+    expect(first.meta).toEqual({
+      page: 1,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+      hasNext: true,
+      hasPrev: false,
+    });
+    expect(second.meta).toEqual({
+      page: 2,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+      hasNext: false,
+      hasPrev: true,
+    });
+    expect(second.data).toEqual([all.data[1]]);
+    expect(second.data[0]?.id).not.toBe(first.data[0]?.id);
+    expect(all.data.map((beneficiary) => beneficiary.id)).not.toContain(foreignId);
+  });
+
+  it('rejects invalid beneficiary pagination parameters', async () => {
+    for (const query of ['?page=0', '?page=1.5', '?limit=0', '?limit=101', '?limit=abc']) {
+      const response = await app.request(`/api/v1/payments/beneficiaries${query}`, {
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(response.status).toBe(422);
+      expect(objectOf(response.body).code).toBe('SYSTEM.VALIDATION_FAILED');
+    }
   });
 
   it('returns the localized envelope with only the server message', async () => {
-    const { context, registration, filter } = createHarness();
-    const path = '/api/v1/payments/beneficiaries';
-    try {
-      await invoke(
-        context,
-        'POST',
-        path,
-        request(
-          'POST',
-          path,
-          { subjectType: 'INDIVIDUAL', requisites: {} },
-          {
-            'accept-language': 'ru',
-          },
-        ),
-      );
-      throw new Error('Expected validation failure');
-    } catch (error) {
-      const response = failure(filter, error);
-      expect(response.body.code).toBe('PAYMENTS.INVALID_REQUISITES');
-      expect(response.body.correlationId).toBe('contract-correlation');
-      expect(response.body.message).not.toContain('accountNumber');
-      expect(response.body.context).toEqual({ field: 'requisites' });
-    }
-    registration.dispose();
+    const response = await app.request('/api/v1/payments/beneficiaries', {
+      method: 'POST',
+      headers: {
+        'x-session-id': sessionId,
+        'accept-language': 'ru',
+        'x-correlation-id': 'contract-correlation',
+      },
+      body: { subjectType: 'INDIVIDUAL', requisites: {} },
+    });
+    expect(response.status).toBe(422);
+    const body = objectOf(response.body);
+    expect(body.code).toBe('PAYMENTS.INVALID_REQUISITES');
+    expect(body.correlationId).toBe('contract-correlation');
+    expect(String(body.message)).not.toContain('accountNumber');
+    expect(body.context).toEqual({ field: 'requisites' });
   });
 
   it('maps idempotency conflicts to a 409 response', async () => {
-    const { context, registration, filter } = createHarness();
-    const beneficiary = await invoke(
-      context,
-      'POST',
-      '/api/v1/payments/beneficiaries',
-      request('POST', '/api/v1/payments/beneficiaries', {
-        subjectType: 'INDIVIDUAL',
-        requisites: {
-          fullName: 'Conflict User',
-          taxId: '1234567890',
-          accountNumber: '1111222233334444',
-          bankName: 'Mock Bank',
-        },
-        providerExternalId: 'conflict-provider-ref',
-      }),
-    );
-    const beneficiaryId = (beneficiary.body as { readonly id: string }).id;
-    const deal = await invoke(
-      context,
-      'POST',
-      '/api/v1/payments/deals',
-      request('POST', '/api/v1/payments/deals', {
-        beneficiaryId,
-        amountMinor: 5_000,
-        currency: 'USD',
-        platformFeeMinor: 0,
-      }),
-    );
-    const dealId = (deal.body as { readonly id: string }).id;
+    const beneficiaryId = await createBeneficiary(app, sessionId, 'conflict-provider-ref');
+    const dealId = await createDeal(app, sessionId, beneficiaryId, 5_000);
     const path = `/api/v1/payments/deals/${dealId}/hold`;
-    await invoke(
-      context,
-      'POST',
-      path,
-      request('POST', path, { version: 1 }, { 'idempotency-key': 'conflict-hold-key' }),
-    );
-    try {
-      await invoke(
-        context,
-        'POST',
-        path,
-        request('POST', path, { version: 2 }, { 'idempotency-key': 'conflict-hold-key' }),
-      );
-      throw new Error('Expected conflict');
-    } catch (error) {
-      const response = failure(filter, error);
-      expect(response.status).toBe(409);
-      expect(response.body.code).toBe('PAYMENTS.IDEMPOTENCY_CONFLICT');
-    }
-    registration.dispose();
+    const first = await app.request(path, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId, 'idempotency-key': 'conflict-hold-key' },
+      body: { version: 1 },
+    });
+    expect(first.status).toBe(200);
+    const conflict = await app.request(path, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId, 'idempotency-key': 'conflict-hold-key' },
+      body: { version: 2 },
+    });
+    expect(conflict.status).toBe(409);
+    expect(objectOf(conflict.body).code).toBe('PAYMENTS.IDEMPOTENCY_CONFLICT');
   });
 });

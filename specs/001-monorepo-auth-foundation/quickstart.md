@@ -19,20 +19,24 @@ normalized during setup, but the checks and outcomes remain mandatory.
    Keep the placeholder secrets; the backend environment self-check rejects
    committed real values.
 2. Install workspaces: `pnpm install`.
-3. Start infrastructure: `docker compose up -d --wait` (or
+3. Start PostgreSQL and Redis: `docker compose up -d --wait` (or
    `docker compose up -d` on older Compose versions, then `docker compose ps`).
-4. Confirm buckets: `docker compose logs minio-init`. The service uses
-   `mc mb --ignore-existing` for both `MINIO_PUBLIC_BUCKET` and
-   `MINIO_PRIVATE_BUCKET`, so restarts are idempotent. A manual re-run is
-   available after `pnpm --filter backend build` with
-   `node apps/backend/dist/src/core/storage/scripts/ensure-buckets.js`.
+   Start the local S3-compatible service with
+   `docker compose --profile storage up -d --build minio minio-init`.
+4. Confirm buckets: `docker compose --profile storage logs minio-init`. The
+   service uses `mc mb --ignore-existing` for both `S3_PUBLIC_BUCKET` and
+   `S3_PRIVATE_BUCKET`, so restarts are idempotent. A manual re-run is
+    available after `pnpm --filter backend build` with
+    `node apps/backend/dist/apps/backend/src/Infrastructure/Storage/EnsureBuckets.js`.
 5. Apply database migrations: `pnpm --filter backend migration:run`.
-6. Start all apps: `pnpm dev`.
+6. Start all apps: `pnpm dev`. Backend listens on `http://localhost:3001`, web
+   on `http://localhost:3002`.
 
 Expected: all containers report healthy, public and private buckets exist,
 backend answers `GET /health`, web and Expo clients start. The environment key
 self-check is covered by `pnpm --filter backend test` and can be run directly
-after a build with `node apps/backend/dist/src/core/config/env.self-check.js`.
+after a build with
+`node apps/backend/dist/apps/backend/src/Infrastructure/Configuration/EnvironmentSelfCheck.js`.
 
 ## Automated Gates
 

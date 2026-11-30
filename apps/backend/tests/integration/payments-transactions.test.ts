@@ -1,23 +1,26 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { CacheEntry, CachePort } from '../../src/Core/Ports/CachePort.js';
-import { CacheKeyRegistry } from '../../src/Core/Domain/Shared/Services/CacheKeyRegistry.js';
-import type { JsonValue } from '../../src/Core/Domain/Shared/Enums/ErrorCode.js';
-import type { DomainEvent } from '../../src/Core/Domain/Shared/Events/DomainEvent.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import type { LogEvent } from '../../src/Core/Domain/Shared/Events/LogEvent.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { PaymentCacheInvalidationSubscriber } from '../../src/Core/Domain/PaymentDeal/Observers/PaymentCacheInvalidationSubscriber.js';
-import { PaymentIdempotencyService } from '../../src/Core/Domain/PaymentDeal/Services/PaymentIdempotencyService.js';
-import { CreateDealUseCase } from '../../src/Core/UseCases/PaymentDeal/CreateDealUseCase.js';
-import { HoldDealUseCase } from '../../src/Core/UseCases/PaymentDeal/HoldDealUseCase.js';
-import { SplitDealUseCase } from '../../src/Core/UseCases/PaymentDeal/SplitDealUseCase.js';
-import { PayoutDealUseCase } from '../../src/Core/UseCases/PaymentDeal/PayoutDealUseCase.js';
-import type { GatewayOperationResult } from '../../src/Core/Domain/PaymentDeal/Entities/PaymentOperation.js';
-import { BeneficiaryVerificationStatuses } from '../../src/Core/Domain/PaymentDeal/Enums/PaymentStatus.js';
-import { TypeOrmLikeBeneficiaryRepository } from '../../src/Infrastructure/Persistence/Repositories/BeneficiaryRepository.js';
-import { InMemoryPaymentRepository } from '../../src/Infrastructure/Persistence/Repositories/InMemoryPaymentRepository.js';
-import { MockPaymentGatewayAdapter } from '../../src/Infrastructure/Gateways/MockPaymentGatewayAdapter.js';
+import type { CachePort } from '../../src/core/ports/cache.port.js';
+import type { CacheEntry } from '../../src/core/ports/cache.port.types.js';
+import { CacheKeyRegistry } from '../../src/core/domain/Shared/services/cache-key-registry.js';
+import type { JsonValue } from '../../src/core/domain/Shared/exceptions/error-code.js';
+import type { DomainEvent } from '../../src/core/domain/Shared/events/domain-event.js';
+import { PostCommitDispatcher } from '../../src/infrastructure/adapters/database/dispatchers/post-commit-dispatcher.js';
+import type { LogEvent } from '../../src/core/domain/Shared/events/log-event.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
+import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/infrastructure/adapters/database/unit-of-work/type-orm-like-unit-of-work.adapter.js';
+import { PaymentCacheInvalidationSubscriber } from '../../src/core/domain/Payment/services/payment-cache-invalidation.js';
+import { PaymentIdempotencyService } from '../../src/core/domain/Payment/services/payment-idempotency.js';
+import { CreateDealUseCase } from '../../src/core/use-cases/payment/create-deal.use-case.js';
+import { HoldDealUseCase } from '../../src/core/use-cases/payment/hold-deal.use-case.js';
+import { SplitDealUseCase } from '../../src/core/use-cases/payment/split-deal.use-case.js';
+import { PayoutDealUseCase } from '../../src/core/use-cases/payment/payout-deal.use-case.js';
+import type { GatewayOperationResult } from '../../src/core/domain/Payment/entities/payment-operation.entity.types.js';
+import { BeneficiaryVerificationStatuses } from '../../src/core/domain/Payment/enums/payment-status.js';
+import { Beneficiary } from '../../src/core/domain/Payment/entities/beneficiary.entity.js';
+import { TypeOrmLikeBeneficiaryRepository } from '../../src/infrastructure/adapters/database/repositories/beneficiary.repository.js';
+import { InMemoryPaymentRepository } from '../../src/infrastructure/adapters/database/repositories/in-memory-payment.repository.js';
+import { MockPaymentGatewayAdapter } from '../../src/infrastructure/adapters/payment/payment-gateway.adapter.js';
+import { createTestApp } from '../support/test-app.factory.js';
 
 const USER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
@@ -82,16 +85,16 @@ function createHarness(gateway = 'mock') {
 }
 
 async function seedVerified(harness: ReturnType<typeof createHarness>): Promise<string> {
-  const beneficiary = {
+  const beneficiary = new Beneficiary({
     id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
     userId: USER_ID,
-    subjectType: 'INDIVIDUAL' as const,
+    subjectType: 'INDIVIDUAL',
     verificationStatus: BeneficiaryVerificationStatuses.VERIFIED,
     requisites: { fullName: 'Integration User', accountNumber: '1234', bankName: 'Mock Bank' },
     providerExternalId: 'integration-provider-ref',
     createdAt: '2026-11-28T00:00:00.000Z',
     updatedAt: '2026-11-28T00:00:00.000Z',
-  };
+  });
   await harness.unitOfWork.run((context) => harness.registry.save(context, beneficiary));
   return beneficiary.id;
 }
@@ -184,6 +187,52 @@ describe('payments transaction and cache boundaries', () => {
       expect(key).not.toContain('status');
       expect(key).not.toContain('money');
       expect(key).not.toContain('split');
+    }
+  });
+
+  it('exposes beneficiary and deal status through the HTTP app', async () => {
+    const app = await createTestApp();
+    try {
+      const registered = await app.request('/api/v1/auth/register', {
+        method: 'POST',
+        body: { email: 'tx@example.com', password: 'correct-horse-battery' },
+      });
+      expect(registered.status).toBe(201);
+      const login = await app.request('/api/v1/auth/login', {
+        method: 'POST',
+        body: { email: 'tx@example.com', password: 'correct-horse-battery', clientType: 'MOBILE' },
+      });
+      expect(login.status).toBe(200);
+      const sessionId = String((login.body as { session: { id: string } }).session.id);
+      const beneficiary = await app.request('/api/v1/payments/beneficiaries', {
+        method: 'POST',
+        headers: { 'x-session-id': sessionId },
+        body: {
+          subjectType: 'INDIVIDUAL',
+          requisites: {
+            fullName: 'Transaction User',
+            taxId: '1234567890',
+            accountNumber: '1111222233334444',
+            bankName: 'Mock Bank',
+          },
+        },
+      });
+      expect(beneficiary.status).toBe(201);
+      const beneficiaryId = (beneficiary.body as { id: string }).id;
+      const deal = await app.request('/api/v1/payments/deals', {
+        method: 'POST',
+        headers: { 'x-session-id': sessionId },
+        body: { beneficiaryId, amountMinor: 2_000, currency: 'USD', platformFeeMinor: 200 },
+      });
+      expect(deal.status).toBe(201);
+      const dealId = (deal.body as { id: string }).id;
+      const status = await app.request(`/api/v1/payments/deals/${dealId}`, {
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(status.status).toBe(200);
+      expect(status.body).toMatchObject({ status: 'CREATED', netPayoutMinor: 1_800 });
+    } finally {
+      await app.close();
     }
   });
 });

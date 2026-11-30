@@ -1,0 +1,36 @@
+export const CREATE_AGREEMENTS_STATEMENTS = [
+  `CREATE TABLE agreements (
+         id UUID PRIMARY KEY,
+         reference VARCHAR(32) NOT NULL,
+         task_id UUID NOT NULL,
+         response_id UUID NOT NULL,
+         customer_id UUID NOT NULL REFERENCES users(id),
+         performer_id UUID NOT NULL REFERENCES users(id),
+         scope VARCHAR(5000) NOT NULL,
+         response_price_minor BIGINT NOT NULL CHECK (response_price_minor > 0),
+         response_completion_at TIMESTAMPTZ NOT NULL,
+         response_message VARCHAR(2000) NOT NULL,
+         amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+         currency CHAR(3) NOT NULL,
+         completion_target_at TIMESTAMPTZ NOT NULL,
+         status VARCHAR(24) NOT NULL DEFAULT 'PENDING_CONFIRMATION',
+         customer_confirmed_at TIMESTAMPTZ,
+         performer_confirmed_at TIMESTAMPTZ,
+         completion_submitted_at TIMESTAMPTZ,
+         completed_at TIMESTAMPTZ,
+         cancelled_at TIMESTAMPTZ,
+         cancellation_reason VARCHAR(500),
+         payment_deal_id UUID REFERENCES payment_deals(id) ON DELETE SET NULL,
+         created_at TIMESTAMPTZ NOT NULL,
+         updated_at TIMESTAMPTZ NOT NULL,
+         CONSTRAINT uq_agreements_reference UNIQUE (reference),
+         CONSTRAINT uq_agreements_task UNIQUE (task_id),
+         CONSTRAINT uq_agreements_response UNIQUE (response_id),
+         CONSTRAINT fk_agreements_task FOREIGN KEY (task_id) REFERENCES tasks(id),
+         CONSTRAINT fk_agreements_response FOREIGN KEY (response_id) REFERENCES task_responses(id)
+       )`,
+  'CREATE INDEX idx_agreements_customer_status ON agreements (customer_id, status)',
+  'CREATE INDEX idx_agreements_performer_status ON agreements (performer_id, status)',
+] as const;
+
+export const DROP_AGREEMENTS_STATEMENTS = ['DROP TABLE IF EXISTS agreements'] as const;

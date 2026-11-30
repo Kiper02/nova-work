@@ -1,75 +1,72 @@
-import type {
-  CreateDealRequestDto,
-  SplitDealRequestDto,
-} from '../../../../../../packages/shared/src/dto/payments.js';
-import {
-  isDealEntityView,
-  type DealApi,
-  type DealEntityView,
-} from '../../../entities/deal/api/deal-api.js';
-import { clientErrorMessage } from '../../../shared/api/typed-request.js';
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CreateDealRequestDto, SplitDealRequestDto } from '@shared/dto/payments.js';
+import { dealApi } from '../../../entities/deal/api/deal-api.js';
+import { showApiError } from '../../../shared/api/show-api-error.js';
+import { invalidateAfterMutation } from '../../../shared/query/invalidation.js';
 import { queryKeys } from '../../../shared/query/query-key.factory.js';
-import type { QueryClient } from '../../../shared/query/query-provider.js';
-import { invalidateAfterMutation, type MutationKind } from '../../../shared/query/invalidation.js';
 
-export interface UseDealsOptions {
-  readonly api: DealApi;
-  readonly client: QueryClient;
-  readonly userId: string;
-  readonly onError: (message: string) => void;
+const CURRENT_USER = 'current';
+
+export function useDeal(dealId: string) {
+  return useQuery({
+    queryKey: queryKeys.dealStatus(CURRENT_USER, dealId),
+    queryFn: () => dealApi.get(dealId),
+    enabled: dealId.length > 0,
+  });
 }
 
-export interface DealsFacade {
-  load(dealId: string): Promise<DealEntityView>;
-  create(input: CreateDealRequestDto): Promise<DealEntityView>;
-  hold(dealId: string, idempotencyKey: string): Promise<DealEntityView>;
-  split(
-    dealId: string,
-    idempotencyKey: string,
-    input: SplitDealRequestDto,
-  ): Promise<DealEntityView>;
-  payout(dealId: string, idempotencyKey: string): Promise<DealEntityView>;
+export function useCreateDeal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateDealRequestDto) => dealApi.create(input),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'deal-created', CURRENT_USER);
+    },
+    onError: showApiError,
+  });
 }
 
-export function useDeals(options: UseDealsOptions): DealsFacade {
-  async function run(
-    kind: MutationKind,
-    action: () => Promise<DealEntityView>,
-  ): Promise<DealEntityView> {
-    try {
-      const deal = await action();
-      invalidateAfterMutation(options.client, kind, options.userId);
-      options.client.set(queryKeys.dealStatus(options.userId, deal.id), deal, isDealEntityView);
-      return deal;
-    } catch (error) {
-      options.onError(clientErrorMessage(error));
-      throw error;
-    }
-  }
+export function useHoldDeal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dealId, idempotencyKey }: { dealId: string; idempotencyKey: string }) =>
+      dealApi.hold(dealId, idempotencyKey),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'deal-held', CURRENT_USER);
+    },
+    onError: showApiError,
+  });
+}
 
-  return {
-    load(dealId: string): Promise<DealEntityView> {
-      return options.client.fetch(
-        queryKeys.dealStatus(options.userId, dealId),
-        () => options.api.get(dealId),
-        isDealEntityView,
-      );
+export function useSplitDeal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      dealId,
+      idempotencyKey,
+      input,
+    }: {
+      dealId: string;
+      idempotencyKey: string;
+      input: SplitDealRequestDto;
+    }) => dealApi.split(dealId, idempotencyKey, input),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'deal-split', CURRENT_USER);
     },
-    create(input: CreateDealRequestDto): Promise<DealEntityView> {
-      return run('deal-created', () => options.api.create(input));
+    onError: showApiError,
+  });
+}
+
+export function usePayoutDeal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dealId, idempotencyKey }: { dealId: string; idempotencyKey: string }) =>
+      dealApi.payout(dealId, idempotencyKey),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'deal-paid', CURRENT_USER);
     },
-    hold(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
-      return run('deal-held', () => options.api.hold(dealId, idempotencyKey));
-    },
-    split(
-      dealId: string,
-      idempotencyKey: string,
-      input: SplitDealRequestDto,
-    ): Promise<DealEntityView> {
-      return run('deal-split', () => options.api.split(dealId, idempotencyKey, input));
-    },
-    payout(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
-      return run('deal-paid', () => options.api.payout(dealId, idempotencyKey));
-    },
-  };
+    onError: showApiError,
+  });
 }

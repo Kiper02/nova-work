@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { SHARED_ERROR_CODES, isApiErrorEnvelope, type ApiErrorEnvelope } from '@shared/index.js';
 import { SUPPORTED_LOCALES } from '@shared/constants/index.js';
 import { isAuthUser, mapAuthUserDto } from '@/entities/user/mapper';
-import { ClientApiError, TypedHttpClient } from '@/shared/api/typed-request';
+import { ApiError } from '@/shared/api/api-error';
+import { CookieTransport } from '@/shared/api/cookie-transport';
+import { HttpClient } from '@/shared/api/http-client';
 
 const envelope: ApiErrorEnvelope = {
   code: 'AUTH.SESSION_EXPIRED',
@@ -27,9 +29,10 @@ describe('web shared auth DTO contract', () => {
   it('validates the shared error envelope and reuses its server message', async () => {
     expect(isApiErrorEnvelope(envelope)).toBe(true);
     expect(SHARED_ERROR_CODES).toContain(envelope.code);
-    const http = new TypedHttpClient({
+    const http = new HttpClient({
       baseUrl: '/api/v1',
-      executor: async () =>
+      transport: new CookieTransport(),
+      fetch: async () =>
         new Response(JSON.stringify(envelope), {
           status: 401,
           headers: { 'content-type': 'application/json' },
@@ -37,9 +40,9 @@ describe('web shared auth DTO contract', () => {
     });
     try {
       await http.get('/auth/me');
-      throw new Error('Expected ClientApiError');
+      throw new Error('Expected ApiError');
     } catch (error) {
-      expect(error).toBeInstanceOf(ClientApiError);
+      expect(error).toBeInstanceOf(ApiError);
       expect(error).toMatchObject({
         code: envelope.code,
         message: envelope.message,

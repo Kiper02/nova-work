@@ -1,165 +1,173 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { AppContext } from '../../src/Modules/AppContext.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { RouteRegistry, type HttpRequestLike } from '../../src/Presentation/Http/RouteRegistry.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { CookieSessionExtractor } from '../../src/Presentation/Http/Guards/CookieSessionExtractor.js';
-import { HeaderSessionExtractor } from '../../src/Presentation/Http/Guards/HeaderSessionExtractor.js';
-import { SessionExtractorFactory } from '../../src/Presentation/Http/Guards/SessionExtractorFactory.js';
-import type { SessionStorePort } from '../../src/Core/Ports/SessionStorePort.js';
-import { createSession } from '../../src/Core/Domain/Session/Entities/Session.js';
-import { csrfTokenForSession } from '../../src/Presentation/Http/Guards/CsrfGuard.js';
-import { requireSession } from '../../src/Presentation/Http/Guards/SessionGuard.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  serializeClearedSessionCookie,
-  serializeSessionCookie,
-  sessionCookieOptions,
-} from '../../src/Presentation/Http/Guards/CookieOptions.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
+  cookieValue,
+  createTestApp,
+  csrfTokenFrom,
+  type TestApp,
+} from '../support/test-app.factory.js';
 
-function context(store: SessionStorePort): AppContext {
-  const config = loadConfiguration({ COOKIE_SECURE: 'true' });
-  return {
-    config,
-    routes: new RouteRegistry(),
-    logger: new LoggerService(),
-    localization: new LocalizationService({ defaultLocale: config.DEFAULT_LOCALE }),
-    dispatcher: new PostCommitDispatcher(),
-    unitOfWork: new TypeOrmLikeUnitOfWorkAdapter(),
-    sessionStore: store,
-  };
-}
-
-function request(
-  method: string,
-  headers: Readonly<Record<string, string>> = {},
-  cookies: Readonly<Record<string, string>> = {},
-): HttpRequestLike {
-  return { method, url: '/api/v1/auth/me', headers, cookies, body: undefined };
-}
-
-function session(sessionId = 'opaque-session-id') {
-  return createSession({
-    sessionId,
-    userId: 'user-1',
-    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-    locale: 'EN',
-    device: { ip: '127.0.0.1', userAgent: 'test-agent', clientType: 'WEB', locale: 'EN' },
-  });
-}
-
-async function expectExpired(promise: Promise<unknown>): Promise<void> {
-  try {
-    await promise;
-  } catch (error) {
-    expect(Reflect.get(error as object, 'code')).toBe('AUTH.SESSION_EXPIRED');
-    return;
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
   }
-  throw new Error('expected AUTH.SESSION_EXPIRED');
+  return value as Record<string, unknown>;
+}
+
+async function register(app: TestApp, email = 'transport@example.com'): Promise<void> {
+  const response = await app.request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { email, password: 'correct-horse-battery' },
+  });
+  expect(response.status).toBe(201);
+}
+
+async function login(app: TestApp, clientType: 'WEB' | 'MOBILE') {
+  const response = await app.request('/api/v1/auth/login', {
+    method: 'POST',
+    body: { email: 'transport@example.com', password: 'correct-horse-battery', clientType },
+  });
+  expect(response.status).toBe(200);
+  return response;
 }
 
 describe('session transport contract', () => {
-  it('extracts web identifiers only from cookies and mobile identifiers only from headers', () => {
-    const cookie = new CookieSessionExtractor().extract(
-      request('GET', { 'x-session-id': 'header-id' }, { nova_session: 'cookie-id' }),
-    );
-    expect(cookie).toMatchObject({ sessionId: 'cookie-id', clientType: 'WEB' });
+  let app: TestApp;
 
-    const header = new HeaderSessionExtractor().extract(
-      request('GET', { 'X-Session-Id': 'header-id' }, { nova_session: 'cookie-id' }),
-    );
-    expect(header).toMatchObject({ sessionId: 'header-id', clientType: 'MOBILE' });
-
-    const bearer = new HeaderSessionExtractor().extract(
-      request('GET', { authorization: 'Bearer bearer-id' }),
-    );
-    expect(bearer.sessionId).toBe('bearer-id');
+  beforeEach(async () => {
+    app = await createTestApp({ COOKIE_SECURE: 'true' });
   });
 
-  it('resolves one strategy for either transport and reads the CSRF header for web', () => {
-    const factory = new SessionExtractorFactory();
-    const web = factory.extract(
-      request('POST', { 'x-csrf-token': 'csrf-token' }, { nova_session: 'cookie-id' }),
-    );
-    expect(web).toEqual({
-      sessionId: 'cookie-id',
-      clientType: 'WEB',
-      csrfToken: 'csrf-token',
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('accepts web identifiers only from cookies and mobile identifiers from headers', async () => {
+    await register(app);
+    const web = await login(app, 'WEB');
+    const mobile = await login(app, 'MOBILE');
+    const webCookie = cookieValue(web.headers, app.config.SESSION_COOKIE_NAME);
+    const mobileId = String(objectOf(objectOf(mobile.body).session).id);
+
+    const webMe = await app.request('/api/v1/auth/me', {
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${webCookie}`,
     });
-    const mobile = factory.extract(request('POST', { 'x-session-id': 'header-id' }));
-    expect(mobile).toEqual({ sessionId: 'header-id', clientType: 'MOBILE', csrfToken: null });
-  });
+    expect(webMe.status).toBe(200);
 
-  it('serializes safe web cookie options', () => {
-    const options = sessionCookieOptions(loadConfiguration({ COOKIE_SECURE: 'true' }));
-    const serialized = serializeSessionCookie(options, 'opaque-id');
-    expect(serialized).toContain('nova_session=opaque-id');
-    expect(serialized).toContain('HttpOnly');
-    expect(serialized).toContain('Secure');
-    expect(serialized).toContain('SameSite=Strict');
-    expect(serialized).toContain('Path=/');
-    expect(serializeClearedSessionCookie(options)).toContain('Max-Age=0');
-  });
+    const mobileMe = await app.request('/api/v1/auth/me', {
+      headers: { 'x-session-id': mobileId },
+    });
+    expect(mobileMe.status).toBe(200);
 
-  it('rejects missing, tampered and expired identifiers', async () => {
-    const store = new RedisLikeSessionStore();
-    const app = context(store);
-    await store.save(session('valid-id'));
+    const bearerMe = await app.request('/api/v1/auth/me', {
+      headers: { authorization: `Bearer ${mobileId}` },
+    });
+    expect(bearerMe.status).toBe(200);
 
-    await expectExpired(requireSession(app, request('GET', {}, {})));
-    await expectExpired(requireSession(app, request('GET', {}, { nova_session: 'tampered-id' })));
-
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-      const expiring = session('expiring-id');
-      await store.save(expiring);
-      vi.advanceTimersByTime(3601_000);
-      await expectExpired(
-        requireSession(app, request('GET', {}, { nova_session: expiring.sessionId })),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    const cookieWins = await app.request('/api/v1/auth/me', {
+      headers: { 'x-session-id': 'not-a-real-session-id' },
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${webCookie}`,
+    });
+    expect(cookieWins.status).toBe(200);
   });
 
   it('enforces CSRF on web mutations and exempts mobile header requests', async () => {
-    const store = new RedisLikeSessionStore();
-    const app = context(store);
-    const current = session();
-    await store.save(current);
-    const csrfToken = csrfTokenForSession(current);
+    await register(app);
+    const web = await login(app, 'WEB');
+    const mobile = await login(app, 'MOBILE');
+    const webCookie = cookieValue(web.headers, app.config.SESSION_COOKIE_NAME);
+    const csrfToken = csrfTokenFrom(web.body);
+    const mobileId = String(objectOf(objectOf(mobile.body).session).id);
 
-    await expectExpired(
-      requireSession(app, request('POST', {}, { nova_session: current.sessionId })),
-    );
-    await expectExpired(
-      requireSession(
-        app,
-        request('POST', { 'x-csrf-token': 'wrong' }, { nova_session: current.sessionId }),
-      ),
-    );
-    const web = await requireSession(
-      app,
-      request('POST', { 'x-csrf-token': csrfToken }, { nova_session: current.sessionId }),
-    );
-    expect(web.sessionId).toBe(current.sessionId);
-
-    const mobileSession = createSession({
-      sessionId: 'mobile-id',
-      userId: 'user-1',
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-      locale: 'EN',
-      device: { ip: '127.0.0.1', userAgent: 'mobile-agent', clientType: 'MOBILE', locale: 'EN' },
+    const withoutCsrf = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${webCookie}`,
     });
-    await store.save(mobileSession);
-    const mobile = await requireSession(
-      app,
-      request('POST', { 'x-session-id': mobileSession.sessionId }),
-    );
-    expect(mobile.clientType).toBe('MOBILE');
+    expect(withoutCsrf.status).toBe(401);
+    expect(objectOf(withoutCsrf.body).code).toBe('AUTH.SESSION_EXPIRED');
+
+    const wrongCsrf = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'x-csrf-token': 'wrong' },
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${webCookie}`,
+    });
+    expect(wrongCsrf.status).toBe(401);
+
+    const validCsrf = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'x-csrf-token': csrfToken },
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${webCookie}`,
+    });
+    expect(validCsrf.status).toBe(204);
+
+    const mobileLogout = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'x-session-id': mobileId },
+    });
+    expect(mobileLogout.status).toBe(204);
+  });
+
+  it('serializes safe web cookie options and clears them on sign-out', async () => {
+    await register(app);
+    const loginResponse = await login(app, 'WEB');
+    const cookie = loginResponse.headers.get('set-cookie') ?? '';
+    expect(cookie).toContain('nova_session=');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('Secure');
+    expect(cookie).toContain('SameSite=Strict');
+    expect(cookie).toContain('Path=/');
+    expect(cookie).toContain(`Max-Age=${app.config.SESSION_TTL_SECONDS}`);
+
+    const logout = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'x-csrf-token': csrfTokenFrom(loginResponse.body) },
+      cookie: `${app.config.SESSION_COOKIE_NAME}=${cookieValue(
+        loginResponse.headers,
+        app.config.SESSION_COOKIE_NAME,
+      )}`,
+    });
+    expect(logout.status).toBe(204);
+    const cleared = logout.headers.get('set-cookie') ?? '';
+    expect(cleared).toContain('nova_session=;');
+    expect(cleared).toContain('HttpOnly');
+    expect(cleared).toContain('Max-Age=0');
+  });
+
+  it('rejects missing, tampered and expired identifiers', async () => {
+    const expiringApp = await createTestApp({ SESSION_TTL_SECONDS: '1' });
+    try {
+      const missing = await expiringApp.request('/api/v1/auth/me');
+      expect(missing.status).toBe(401);
+      expect(objectOf(missing.body).code).toBe('AUTH.SESSION_EXPIRED');
+
+      const tampered = await expiringApp.request('/api/v1/auth/me', {
+        headers: { 'x-session-id': 'not-a-real-session-id' },
+      });
+      expect(tampered.status).toBe(401);
+
+      const registered = await expiringApp.request('/api/v1/auth/register', {
+        method: 'POST',
+        body: { email: 'expiring@example.com', password: 'correct-horse-battery' },
+      });
+      expect(registered.status).toBe(201);
+      const loginResponse = await expiringApp.request('/api/v1/auth/login', {
+        method: 'POST',
+        body: {
+          email: 'expiring@example.com',
+          password: 'correct-horse-battery',
+          clientType: 'MOBILE',
+        },
+      });
+      expect(loginResponse.status).toBe(200);
+      const sessionId = String(objectOf(objectOf(loginResponse.body).session).id);
+
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      const expired = await expiringApp.request('/api/v1/auth/me', {
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(expired.status).toBe(401);
+      expect(objectOf(expired.body).code).toBe('AUTH.SESSION_EXPIRED');
+    } finally {
+      await expiringApp.close();
+    }
   });
 });

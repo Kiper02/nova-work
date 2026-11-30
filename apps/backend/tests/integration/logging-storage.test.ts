@@ -1,47 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { S3LikeStorageAdapter } from '../../src/Infrastructure/Storage/S3StorageAdapter.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { ConsoleLogSubscriber } from '../../src/Infrastructure/Logging/Subscribers/ConsoleLogSubscriber.js';
-import { AxiomSubscriber } from '../../src/Infrastructure/Logging/Subscribers/AxiomLogSubscriber.js';
-import { S3BatchSubscriber } from '../../src/Infrastructure/Logging/Subscribers/S3BatchLogSubscriber.js';
-import { SentryTracker } from '../../src/Infrastructure/ErrorTracking/SentryErrorTracker.js';
-import { createStoredFile } from '../../src/Core/Domain/Shared/Entities/StoredFile.js';
-import { StorageService } from '../../src/Infrastructure/Storage/StorageService.js';
-import { InMemoryStoredFileRepository } from '../../src/Infrastructure/Persistence/Repositories/StoredFileRepository.js';
-import { StorageController } from '../../src/Presentation/Http/Controllers/StorageController.js';
-import { PrivateFileGuard } from '../../src/Presentation/Http/Guards/PrivateFileGuard.js';
-import { registerStorageModule } from '../../src/Modules/StorageModule.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { RouteRegistry } from '../../src/Presentation/Http/RouteRegistry.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
-import type { AppContext } from '../../src/Modules/AppContext.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
+import { InMemoryS3StorageAdapter } from '../../src/infrastructure/adapters/storage/in-memory-s3-storage.adapter.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
+import { ConsoleLogSubscriber } from '../../src/infrastructure/adapters/logging/console.subscriber.js';
+import { AxiomSubscriber } from '../../src/infrastructure/adapters/logging/axiom.subscriber.js';
+import { S3BatchSubscriber } from '../../src/infrastructure/adapters/logging/s3-batch.subscriber.js';
+import { SentryTracker } from '../../src/infrastructure/adapters/sentry/sentry.tracker.js';
+import { StoredFileEntityService } from '../../src/core/domain/Storage/entities/stored-file.entity.service.js';
+import { StorageService } from '../../src/infrastructure/adapters/storage/storage.service.js';
+import { InMemoryStoredFileRepository } from '../../src/infrastructure/adapters/database/repositories/stored-file.repository.js';
+import { createTestApp } from '../support/test-app.factory.js';
 
-const session = {
-  sessionId: 'session-1',
-  userId: 'user-1',
-  expiresAt: new Date(Date.now() + 60_000).toISOString(),
-  createdAt: new Date().toISOString(),
-  lastActivityAt: new Date().toISOString(),
-  ip: '127.0.0.1',
-  userAgent: 'vitest',
-  clientType: 'WEB' as const,
-  locale: 'EN' as const,
-};
-
-function makeContext(): AppContext {
-  const config = loadConfiguration({});
-  return {
-    config,
-    routes: new RouteRegistry(),
-    logger: new LoggerService(),
-    localization: new LocalizationService({ defaultLocale: 'EN' }),
-    dispatcher: new PostCommitDispatcher(),
-    unitOfWork: new TypeOrmLikeUnitOfWorkAdapter(),
-    sessionStore: new RedisLikeSessionStore(),
-  };
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
+  }
+  return value as Record<string, unknown>;
 }
 
 describe('logging and storage integration', () => {
@@ -127,97 +100,88 @@ describe('logging and storage integration', () => {
     expect(sent.payload.sessionId).toBe('[REDACTED]');
   });
 
-  it('stores and retrieves public and private files through storage service and routes', async () => {
-    const context = makeContext();
-    await context.sessionStore.save(session);
-    const adapter = new S3LikeStorageAdapter({
+  it('stores and retrieves public and private files through the HTTP app', async () => {
+    const app = await createTestApp();
+    try {
+      const registered = await app.request('/api/v1/auth/register', {
+        method: 'POST',
+        body: { email: 'storage@example.com', password: 'correct-horse-battery' },
+      });
+      expect(registered.status).toBe(201);
+      const login = await app.request('/api/v1/auth/login', {
+        method: 'POST',
+        body: {
+          email: 'storage@example.com',
+          password: 'correct-horse-battery',
+          clientType: 'MOBILE',
+        },
+      });
+      expect(login.status).toBe(200);
+      const sessionId = String(objectOf(objectOf(login.body).session).id);
+      const me = await app.request('/api/v1/auth/me', {
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(me.status).toBe(200);
+      const ownerId = String(objectOf(me.body).id);
+
+      const publicUpload = await app.request('/api/v1/storage/files', {
+        method: 'POST',
+        headers: { 'x-session-id': sessionId },
+        body: {
+          ownerId,
+          objectKey: 'public/readme.txt',
+          contentType: 'text/plain',
+          visibility: 'PUBLIC',
+          contentBase64: Buffer.from('hello public').toString('base64'),
+        },
+      });
+      expect(publicUpload.status).toBe(201);
+
+      const privateUpload = await app.request('/api/v1/storage/files', {
+        method: 'POST',
+        headers: { 'x-session-id': sessionId },
+        body: {
+          ownerId,
+          objectKey: 'private/secret.txt',
+          contentType: 'text/plain',
+          visibility: 'PRIVATE',
+          contentBase64: Buffer.from('hello private').toString('base64'),
+        },
+      });
+      expect(privateUpload.status).toBe(201);
+
+      const publicGet = await app.request('/api/v1/storage/files/public/readme.txt');
+      expect(publicGet.status).toBe(200);
+      expect(Buffer.from(String(objectOf(publicGet.body).contentBase64), 'base64').toString()).toBe(
+        'hello public',
+      );
+
+      const privateDenied = await app.request('/api/v1/storage/files/private/secret.txt');
+      expect(privateDenied.status).toBe(401);
+      expect(objectOf(privateDenied.body).code).toBe('AUTH.SESSION_EXPIRED');
+
+      const privateAllowed = await app.request('/api/v1/storage/files/private/secret.txt', {
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(privateAllowed.status).toBe(200);
+      expect(objectOf(privateAllowed.body).objectKey).toBe('private/secret.txt');
+      expect(
+        Buffer.from(String(objectOf(privateAllowed.body).contentBase64), 'base64').toString(),
+      ).toBe('hello private');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the direct storage adapter and service compatible with domain files', async () => {
+    const adapter = new InMemoryS3StorageAdapter({
       endpoint: 'http://localhost:9000',
       publicBucket: 'public-bucket',
       privateBucket: 'private-bucket',
     });
     const repository = new InMemoryStoredFileRepository();
     const service = new StorageService(adapter, repository);
-    const controller = new StorageController(context, service, new PrivateFileGuard(context));
-
-    registerStorageModule(context, { storage: adapter, repository, controller });
-
-    const uploadPublic = context.routes.match('POST', '/api/v1/storage/files');
-    const getMatch = context.routes.matchWithParams(
-      'GET',
-      '/api/v1/storage/files/public/readme.txt',
-    );
-    expect(uploadPublic).not.toBeNull();
-    expect(getMatch).not.toBeNull();
-
-    const publicResponse = await uploadPublic?.({
-      method: 'POST',
-      url: '/api/v1/storage/files',
-      headers: { 'x-session-id': session.sessionId },
-      cookies: {},
-      body: {
-        ownerId: 'user-1',
-        objectKey: 'public/readme.txt',
-        contentType: 'text/plain',
-        visibility: 'PUBLIC',
-        contentBase64: Buffer.from('hello public').toString('base64'),
-      },
-    });
-    expect(publicResponse?.status).toBe(201);
-
-    const privateResponse = await uploadPublic?.({
-      method: 'POST',
-      url: '/api/v1/storage/files',
-      headers: { 'x-session-id': session.sessionId },
-      cookies: {},
-      body: {
-        ownerId: 'user-1',
-        objectKey: 'private/secret.txt',
-        contentType: 'text/plain',
-        visibility: 'PRIVATE',
-        contentBase64: Buffer.from('hello private').toString('base64'),
-      },
-    });
-    expect(privateResponse?.status).toBe(201);
-
-    const publicGet = await getMatch?.handler({
-      method: 'GET',
-      url: '/api/v1/storage/files/public/readme.txt',
-      headers: {},
-      cookies: {},
-      body: undefined,
-      params: getMatch.params,
-    });
-    expect(publicGet?.status).toBe(200);
-
-    const privateMatch = context.routes.matchWithParams(
-      'GET',
-      '/api/v1/storage/files/private/secret.txt',
-    );
-    expect(privateMatch).not.toBeNull();
-
-    await expect(
-      privateMatch?.handler({
-        method: 'GET',
-        url: '/api/v1/storage/files/private/secret.txt',
-        headers: {},
-        cookies: {},
-        body: undefined,
-        params: privateMatch.params,
-      }),
-    ).rejects.toMatchObject({ code: 'AUTH.SESSION_EXPIRED' });
-
-    const privateAllowed = await privateMatch?.handler({
-      method: 'GET',
-      url: '/api/v1/storage/files/private/secret.txt',
-      headers: { 'x-session-id': session.sessionId },
-      cookies: {},
-      body: undefined,
-      params: privateMatch.params,
-    });
-    expect(privateAllowed?.status).toBe(200);
-    expect(privateAllowed?.body).toMatchObject({ objectKey: 'private/secret.txt' });
-
-    const stored = createStoredFile({
+    const stored = StoredFileEntityService.createStoredFile({
       id: 'file-id',
       ownerId: 'user-1',
       objectKey: 'public/direct.txt',
@@ -226,7 +190,16 @@ describe('logging and storage integration', () => {
       visibility: 'PUBLIC',
       createdAt: new Date().toISOString(),
     });
-    await adapter.put(stored, new Uint8Array([1, 2, 3, 4]));
+    await service.upload({
+      ownerId: stored.ownerId,
+      objectKey: stored.objectKey,
+      contentType: stored.contentType,
+      visibility: stored.visibility,
+      content: new Uint8Array([1, 2, 3, 4]),
+      id: stored.id,
+      createdAt: stored.createdAt,
+    });
     expect(await adapter.get(stored.objectKey)).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(await service.getMetadata(stored.objectKey)).not.toBeNull();
   });
 });

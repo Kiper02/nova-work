@@ -1,8 +1,5 @@
-import {
-  isApiErrorEnvelope,
-  type ApiErrorEnvelope,
-} from '../../../../../packages/shared/src/errors/api-error.js';
-import { showAlert } from '../ui/alert.js';
+import { ApiErrorEnvelopeSchema } from '@shared/errors/api-error.js';
+import Toast from 'react-native-toast-message';
 
 export interface DisplayableApiError {
   readonly message: string;
@@ -10,28 +7,18 @@ export interface DisplayableApiError {
   readonly correlationId: string;
 }
 
-function envelopeFrom(error: unknown): ApiErrorEnvelope | null {
-  if (isApiErrorEnvelope(error)) {
-    return error;
-  }
-  if (typeof error === 'object' && error !== null) {
-    const nested = Reflect.get(error, 'envelope');
-    if (isApiErrorEnvelope(nested)) {
-      return nested;
-    }
-  }
-  return null;
-}
-
 export function extractApiError(error: unknown): DisplayableApiError | null {
-  const envelope = envelopeFrom(error);
-  if (envelope === null) {
+  if (error instanceof Error && error.message.length > 0) {
+    return { message: error.message, code: 'SYSTEM.UNEXPECTED', correlationId: 'client' };
+  }
+  const envelope = ApiErrorEnvelopeSchema.safeParse(error);
+  if (!envelope.success) {
     return null;
   }
   return {
-    message: envelope.message,
-    code: envelope.code,
-    correlationId: envelope.correlationId,
+    message: envelope.data.message,
+    code: envelope.data.code,
+    correlationId: envelope.data.correlationId,
   };
 }
 
@@ -40,6 +27,6 @@ export function showApiError(error: unknown): boolean {
   if (details === null) {
     return false;
   }
-  showAlert('Error', details.message);
+  Toast.show({ type: 'error', text1: 'Error', text2: details.message });
   return true;
 }

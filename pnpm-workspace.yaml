@@ -5,4 +5,8 @@ packages:
   - 'packages/shared'
 
 allowBuilds:
+  '@scarf/scarf': false
   esbuild: true
+
+minimumReleaseAgeExclude:
+  - autoprefixer@10.7.1

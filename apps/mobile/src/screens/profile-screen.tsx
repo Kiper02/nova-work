@@ -1,33 +1,45 @@
-import type { AuthUser } from '../entities/user/mapper.js';
+import type * as React from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import type { MobileRoute } from '../shared/navigation/routes.js';
+import { useLogout, useProfile } from '../features/auth/model/use-auth.js';
+import { Card, PrimaryButton, Screen, SecondaryButton } from '../shared/ui/primitives.js';
 
-export interface ProfileScreenModel {
-  readonly title: string;
-  readonly user: AuthUser | null;
-  readonly loading: boolean;
-  readonly error: string | null;
+export interface ProfileScreenProps {
+  readonly onNavigate: (route: MobileRoute) => void;
+  readonly onUnauthenticated: () => void;
 }
 
-export function createInitialProfileScreenModel(): ProfileScreenModel {
-  return {
-    title: 'Profile',
-    user: null,
-    loading: false,
-    error: null,
-  };
-}
+export function ProfileScreen({
+  onNavigate,
+  onUnauthenticated,
+}: ProfileScreenProps): React.JSX.Element {
+  const profile = useProfile();
+  const logout = useLogout();
 
-export function renderProfileScreen(model: ProfileScreenModel): string {
-  const lines = [model.title];
-  if (model.loading) {
-    lines.push('Loading...');
-    return lines.join('\n');
-  }
-  if (model.error !== null) {
-    lines.push(`Error: ${model.error}`);
-  }
-  if (model.user !== null) {
-    lines.push(`Email: ${model.user.email}`);
-    lines.push(`Locale: ${model.user.locale}`);
-  }
-  return lines.join('\n');
+  return (
+    <Screen>
+      <Card title="Profile">
+        {profile.isPending ? (
+          <ActivityIndicator />
+        ) : profile.isError || profile.data === undefined ? (
+          <Text>Unable to load profile. The session may have expired.</Text>
+        ) : (
+          <View>
+            <Text>Email: {profile.data.email}</Text>
+            <Text>Locale: {profile.data.locale}</Text>
+          </View>
+        )}
+      </Card>
+      <SecondaryButton label="Active sessions" onPress={() => onNavigate('sessions')} />
+      <SecondaryButton label="Beneficiaries" onPress={() => onNavigate('beneficiaries')} />
+      <SecondaryButton label="Deals" onPress={() => onNavigate('deals')} />
+      <SecondaryButton label="Tasks" onPress={() => onNavigate('tasks')} />
+      <PrimaryButton
+        label="Log out"
+        onPress={() => {
+          logout.mutate(undefined, { onSuccess: onUnauthenticated });
+        }}
+      />
+    </Screen>
+  );
 }

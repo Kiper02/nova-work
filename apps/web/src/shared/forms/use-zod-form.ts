@@ -1,35 +1,19 @@
-import type { ZodType } from 'zod';
+'use client';
 
-export interface ZodFieldErrors {
-  readonly [field: string]: readonly string[];
+import { zodResolver } from '@hookform/resolvers/zod';
+import type { FieldValues, Resolver } from 'react-hook-form';
+import { z } from 'zod';
+
+export interface ZodFormOptions<TValues extends FieldValues> {
+  readonly resolver: Resolver<TValues>;
 }
 
-export interface ZodFormResult<T> {
-  readonly success: boolean;
-  readonly data?: T;
-  readonly fieldErrors: ZodFieldErrors;
-}
-
-export interface ZodForm<T> {
-  readonly schema: ZodType<T>;
-  validate(input: unknown): ZodFormResult<T>;
-}
-
-export function useZodForm<T>(schema: ZodType<T>): ZodForm<T> {
+export function zodFormOptions<TSchema extends z.ZodType>(
+  schema: TSchema,
+): ZodFormOptions<z.input<TSchema>> {
   return {
-    schema,
-    validate(input: unknown): ZodFormResult<T> {
-      const parsed = schema.safeParse(input);
-      if (!parsed.success) {
-        const fieldErrors: Record<string, string[]> = {};
-        for (const issue of parsed.error.issues) {
-          const field = String(issue.path[0] ?? 'form');
-          const messages = fieldErrors[field] ?? [];
-          fieldErrors[field] = [...messages, issue.message];
-        }
-        return { success: false, fieldErrors };
-      }
-      return { success: true, data: parsed.data, fieldErrors: {} };
-    },
+    resolver: zodResolver(schema) as unknown as Resolver<z.input<TSchema>>,
   };
 }
+
+export const useZodForm = zodFormOptions;

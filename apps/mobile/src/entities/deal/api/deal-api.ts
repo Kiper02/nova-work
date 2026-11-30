@@ -1,9 +1,17 @@
+import type { HttpClientRequestOptions, IHttpClient } from '@shared/contracts/http-client.port.js';
 import type {
   CreateDealRequestDto,
+  DealDto,
+  DealSplitDto,
   PaymentDealStatus,
   SplitDealRequestDto,
-} from '../../../../../../packages/shared/src/dto/payments.js';
-import { toJsonLike, TypedHttpClient } from '../../../shared/api/typed-request.js';
+} from '@shared/dto/payments.js';
+import {
+  createDealSchema,
+  idempotencyKeySchema,
+  splitDealSchema,
+} from '@shared/schemas/payments.js';
+import { getMobileHttpClient } from '../../../shared/api/client.js';
 
 export interface DealSplitEntityView {
   readonly id: string;
@@ -73,52 +81,56 @@ export function isDealEntityView(value: unknown): value is DealEntityView {
   );
 }
 
-export interface DealApi {
-  create(input: CreateDealRequestDto): Promise<DealEntityView>;
-  hold(dealId: string, idempotencyKey: string): Promise<DealEntityView>;
-  split(
+export class DealApi {
+  constructor(private readonly http: IHttpClient) {}
+
+  async create(input: CreateDealRequestDto): Promise<DealEntityView> {
+    return mapDealDto(await this.http.post('/payments/deals', createDealSchema.parse(input)));
+  }
+
+  async hold(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
+    return mapDealDto(
+      await this.http.post(
+        `/payments/deals/${encodeURIComponent(dealId)}`,
+        {},
+        this.options(idempotencyKey),
+      ),
+    );
+  }
+
+  async split(
     dealId: string,
     idempotencyKey: string,
     input: SplitDealRequestDto,
-  ): Promise<DealEntityView>;
-  payout(dealId: string, idempotencyKey: string): Promise<DealEntityView>;
-  get(dealId: string): Promise<DealEntityView>;
+  ): Promise<DealEntityView> {
+    return mapDealDto(
+      await this.http.post(
+        `/payments/deals/${encodeURIComponent(dealId)}/split`,
+        splitDealSchema.parse(input),
+        this.options(idempotencyKey),
+      ),
+    );
+  }
+
+  async payout(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
+    return mapDealDto(
+      await this.http.post(
+        `/payments/deals/${encodeURIComponent(dealId)}/payout`,
+        {},
+        this.options(idempotencyKey),
+      ),
+    );
+  }
+
+  async get(dealId: string): Promise<DealEntityView> {
+    return mapDealDto(await this.http.get(`/payments/deals/${encodeURIComponent(dealId)}`));
+  }
+
+  private options(idempotencyKey: string): HttpClientRequestOptions {
+    return { idempotencyKey: idempotencyKeySchema.parse(idempotencyKey) };
+  }
 }
 
-function idempotencyHeaders(key: string): Readonly<Record<string, string>> {
-  return { 'idempotency-key': key };
-}
+export const dealApi = new DealApi(getMobileHttpClient());
 
-export function createDealApi(http: TypedHttpClient): DealApi {
-  return {
-    async create(input: CreateDealRequestDto): Promise<DealEntityView> {
-      return mapDealDto(await http.post('/payments/deals', toJsonLike(input)));
-    },
-    async hold(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
-      return mapDealDto(
-        await http.post(`/payments/deals/${dealId}/hold`, {}, idempotencyHeaders(idempotencyKey)),
-      );
-    },
-    async split(
-      dealId: string,
-      idempotencyKey: string,
-      input: SplitDealRequestDto,
-    ): Promise<DealEntityView> {
-      return mapDealDto(
-        await http.post(
-          `/payments/deals/${dealId}/split`,
-          toJsonLike(input),
-          idempotencyHeaders(idempotencyKey),
-        ),
-      );
-    },
-    async payout(dealId: string, idempotencyKey: string): Promise<DealEntityView> {
-      return mapDealDto(
-        await http.post(`/payments/deals/${dealId}/payout`, {}, idempotencyHeaders(idempotencyKey)),
-      );
-    },
-    async get(dealId: string): Promise<DealEntityView> {
-      return mapDealDto(await http.get(`/payments/deals/${dealId}`));
-    },
-  };
-}
+export type { DealDto, DealSplitDto };

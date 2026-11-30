@@ -1,25 +1,23 @@
-import { createQueryProvider, type QueryProvider } from '../shared/query/query-provider.js';
-import { toaster, type Toaster } from '../shared/ui/toaster.js';
+import type { Metadata } from 'next';
+import type * as React from 'react';
+import { QueryProvider } from '../shared/query/query-provider';
+import { Toaster } from '../shared/ui/toaster';
+import './globals.css';
 
-export interface WebLayoutModel {
-  readonly providers: readonly ['QueryProvider', 'FormProvider', 'Toaster'];
-  readonly toaster: Toaster;
-  readonly locale: 'EN' | 'RU';
+export const metadata: Metadata = {
+  title: 'Nova Work',
+  description: 'Session-authenticated payments workspace',
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
+  return (
+    <html lang="en">
+      <body>
+        <QueryProvider>{children}</QueryProvider>
+        <Toaster />
+      </body>
+    </html>
+  );
 }
-
-export interface WebLayoutOptions {
-  readonly queryProvider?: QueryProvider;
-  readonly locale?: 'EN' | 'RU';
-}
-
-export function createWebLayout(options: WebLayoutOptions = {}): WebLayoutModel {
-  const queryProvider = options.queryProvider ?? createQueryProvider();
-  void queryProvider;
-  return {
-    providers: ['QueryProvider', 'FormProvider', 'Toaster'],
-    toaster,
-    locale: options.locale ?? 'EN',
-  };
-}
-
-export const webLayout: WebLayoutModel = createWebLayout();

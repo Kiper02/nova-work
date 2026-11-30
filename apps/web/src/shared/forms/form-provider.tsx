@@ -1,27 +1,23 @@
+import type { FieldValues } from 'react-hook-form';
 import type { ZodType } from 'zod';
-import { useZodForm, type ZodForm } from './use-zod-form.js';
+import { zodFormOptions, type ZodFormOptions } from './use-zod-form';
 
-export interface FormSchemas<LoginInput, RegisterInput> {
+export interface FormSchemas<LoginInput extends FieldValues, RegisterInput extends FieldValues> {
   readonly login: ZodType<LoginInput>;
   readonly register: ZodType<RegisterInput>;
 }
 
-export interface FormProvider<LoginInput, RegisterInput> {
-  readonly loginForm: ZodForm<LoginInput>;
-  readonly registerForm: ZodForm<RegisterInput>;
-  validateLogin(input: unknown): ReturnType<ZodForm<LoginInput>['validate']>;
-  validateRegister(input: unknown): ReturnType<ZodForm<RegisterInput>['validate']>;
+export interface FormProvider<LoginInput extends FieldValues, RegisterInput extends FieldValues> {
+  readonly loginForm: ZodFormOptions<LoginInput>;
+  readonly registerForm: ZodFormOptions<RegisterInput>;
 }
 
-export function createFormProvider<LoginInput, RegisterInput>(
-  schemas: FormSchemas<LoginInput, RegisterInput>,
-): FormProvider<LoginInput, RegisterInput> {
-  const loginForm = useZodForm(schemas.login);
-  const registerForm = useZodForm(schemas.register);
+export function createFormProvider<
+  LoginInput extends FieldValues,
+  RegisterInput extends FieldValues,
+>(schemas: FormSchemas<LoginInput, RegisterInput>): FormProvider<LoginInput, RegisterInput> {
   return {
-    loginForm,
-    registerForm,
-    validateLogin: (input) => loginForm.validate(input),
-    validateRegister: (input) => registerForm.validate(input),
+    loginForm: zodFormOptions(schemas.login),
+    registerForm: zodFormOptions(schemas.register),
   };
 }

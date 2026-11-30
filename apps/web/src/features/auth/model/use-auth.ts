@@ -1,63 +1,30 @@
-import type { ZodType } from 'zod';
-import type { AuthApi, LoginInput, RegisterInput } from '../../../entities/user/api/auth-api.js';
-import { isAuthUser, type AuthUser } from '../../../entities/user/mapper.js';
-import { createLoginFeature, type LoginAttempt } from '../api/login.js';
-import { createRegisterFeature, type RegisterAttempt } from '../api/register.js';
-import { queryKeys } from '../../../shared/query/query-key.factory.js';
-import type { QueryClient } from '../../../shared/query/query-provider.js';
-import { invalidateAfterMutation } from '../../../shared/query/invalidation.js';
+'use client';
 
-export interface UseAuthOptions {
-  readonly api: AuthApi;
-  readonly client: QueryClient;
-  readonly loginSchema: ZodType<LoginInput>;
-  readonly registerSchema: ZodType<RegisterInput>;
-  readonly onError: (message: string) => void;
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { authApi } from '../../../entities/user/api/auth-api';
+import { showApiErrorToast } from '../../../shared/api/use-api-error-toast';
+import { queryKeys } from '../../../shared/query/query-key.factory';
+import { invalidateAfterMutation } from '../../../shared/query/invalidation';
+
+const CURRENT_USER = 'current';
+
+export function useProfile() {
+  return useQuery({
+    queryKey: queryKeys.userProfile(CURRENT_USER),
+    queryFn: () => authApi.me(),
+  });
 }
 
-export interface AuthFacade {
-  signIn(input: unknown): Promise<LoginAttempt>;
-  signUp(input: unknown): Promise<RegisterAttempt>;
-  loadProfile(userId: string): Promise<AuthUser>;
-}
-
-export function useAuth(options: UseAuthOptions): AuthFacade {
-  const login = createLoginFeature({
-    api: options.api,
-    schema: options.loginSchema,
-    onError: options.onError,
-  });
-  const register = createRegisterFeature({
-    api: options.api,
-    schema: options.registerSchema,
-    onError: options.onError,
-  });
-  return {
-    async signIn(input: unknown): Promise<LoginAttempt> {
-      const attempt = await login.submit(input);
-      if (attempt.ok && attempt.result !== undefined) {
-        invalidateAfterMutation(options.client, 'login', attempt.result.user.id);
-        options.client.set(
-          queryKeys.userProfile(attempt.result.user.id),
-          attempt.result.user,
-          isAuthUser,
-        );
+export function useLogout() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => authApi.logout(),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'logout', CURRENT_USER);
+      if (typeof window !== 'undefined') {
+        window.location.assign('/login');
       }
-      return attempt;
     },
-    async signUp(input: unknown): Promise<RegisterAttempt> {
-      const attempt = await register.submit(input);
-      if (attempt.ok && attempt.user !== undefined) {
-        invalidateAfterMutation(options.client, 'register', attempt.user.id);
-      }
-      return attempt;
-    },
-    loadProfile(userId: string): Promise<AuthUser> {
-      return options.client.fetch(
-        queryKeys.userProfile(userId),
-        () => options.api.me(),
-        isAuthUser,
-      );
-    },
-  };
+    onError: showApiErrorToast,
+  });
 }

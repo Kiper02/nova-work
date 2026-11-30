@@ -1,9 +1,9 @@
-import { SESSION_HEADER_NAME } from '../../../../../packages/shared/src/constants/index.js';
+import { SESSION_HEADER_NAME } from '@shared/constants/index.js';
 import type {
   SessionGrant,
   SessionRequestLike,
   SessionTransportStrategy,
-} from '../../../../../packages/shared/src/contracts/session-transport.strategy.js';
+} from '@shared/contracts/session-transport.strategy.js';
 import type { SessionStoragePort } from '../storage/session.storage.js';
 
 export class HeaderTransport implements SessionTransportStrategy {

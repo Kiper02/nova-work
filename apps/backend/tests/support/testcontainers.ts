@@ -50,14 +50,14 @@ export class RedisContainer extends TestContainerStub {
   }
 }
 
-export class MinioContainer extends TestContainerStub {
+export class S3Container extends TestContainerStub {
   constructor() {
     super({
-      image: 'minio/minio:latest',
+      image: 'nova-work/minio:local',
       connectionUrl: 'http://localhost:9000',
       environment: {
-        MINIO_PUBLIC_BUCKET: 'nova-public',
-        MINIO_PRIVATE_BUCKET: 'nova-private',
+        S3_PUBLIC_BUCKET: 'nova-public',
+        S3_PRIVATE_BUCKET: 'nova-private',
       },
     });
   }

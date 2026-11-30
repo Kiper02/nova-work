@@ -9,6 +9,7 @@ coverage
 .turbo
 **/.turbo
 .next
+**/next-env.d.ts
 .expo
 pnpm-lock.yaml
 package-lock.json

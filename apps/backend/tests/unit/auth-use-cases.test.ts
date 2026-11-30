@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import { BcryptLikePasswordHasherAdapter } from '../../src/Infrastructure/Gateways/PasswordHasherAdapter.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
-import { LoginUseCase } from '../../src/Core/UseCases/Auth/LoginUseCase.js';
-import { LogoutUseCase } from '../../src/Core/UseCases/Auth/LogoutUseCase.js';
-import { RegisterUserUseCase } from '../../src/Core/UseCases/Auth/RegisterUserUseCase.js';
-import { createSession } from '../../src/Core/Domain/Session/Entities/Session.js';
-import { TypeOrmLikeUserRepository } from '../../src/Infrastructure/Persistence/Repositories/UserRepository.js';
+import { PostCommitDispatcher } from '../../src/infrastructure/adapters/database/dispatchers/post-commit-dispatcher.js';
+import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/infrastructure/adapters/database/unit-of-work/type-orm-like-unit-of-work.adapter.js';
+import { BcryptLikePasswordHasherAdapter } from '../../src/infrastructure/adapters/password/password-hasher.adapter.js';
+import { RedisLikeSessionStore } from '../../src/infrastructure/adapters/redis/redis-like-session-store.adapter.js';
+import { LoginUseCase } from '../../src/core/use-cases/auth/login.use-case.js';
+import { LogoutUseCase } from '../../src/core/use-cases/auth/logout.use-case.js';
+import { RegisterUserUseCase } from '../../src/core/use-cases/auth/register.use-case.js';
+import { SessionEntityService } from '../../src/core/domain/Session/entities/session.entity.service.js';
+import { TypeOrmLikeUserRepository } from '../../src/infrastructure/adapters/database/repositories/user.repository.js';
 
 const password = 's3cure-passphrase';
 const email = 'Person@Example.com';
@@ -78,10 +78,10 @@ describe('auth use cases', () => {
   it('creates a device-bound session only for valid credentials', async () => {
     const app = setup();
     await app.register.execute({ email, password });
-    const result = await app.login.execute(
-      { email, password, clientType: 'MOBILE' },
-      { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'RU' },
-    );
+    const result = await app.login.execute({
+      input: { email, password, clientType: 'MOBILE' },
+      device: { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'RU' },
+    });
     expect(result.session.userId).toBe(result.user.id);
     expect(result.session.clientType).toBe('MOBILE');
     expect(result.session.locale).toBe('RU');
@@ -90,24 +90,24 @@ describe('auth use cases', () => {
     expect(await app.sessionStore.findById(result.session.sessionId)).not.toBeNull();
 
     await expectErrorCode(
-      app.login.execute(
-        { email, password: 'wrong-password', clientType: 'MOBILE' },
-        { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'EN' },
-      ),
+      app.login.execute({
+        input: { email, password: 'wrong-password', clientType: 'MOBILE' },
+        device: { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'EN' },
+      }),
       'AUTH.INVALID_CREDENTIALS',
     );
     await expectErrorCode(
-      app.login.execute(
-        { email: 'nobody@example.com', password, clientType: 'MOBILE' },
-        { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'EN' },
-      ),
+      app.login.execute({
+        input: { email: 'nobody@example.com', password, clientType: 'MOBILE' },
+        device: { ip: '203.0.113.7', userAgent: 'mobile-app', clientType: 'MOBILE', locale: 'EN' },
+      }),
       'AUTH.INVALID_CREDENTIALS',
     );
   });
 
   it('signs out by removing the current session', async () => {
     const app = setup();
-    const session = createSession({
+    const session = SessionEntityService.createSession({
       sessionId: 'session-to-revoke',
       userId: 'user-id',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -115,7 +115,7 @@ describe('auth use cases', () => {
       device: { ip: '127.0.0.1', userAgent: 'test', clientType: 'MOBILE', locale: 'EN' },
     });
     await app.sessionStore.save(session);
-    await app.logout.execute(session.sessionId);
+    await app.logout.execute({ sessionId: session.sessionId });
     expect(await app.sessionStore.findById(session.sessionId)).toBeNull();
   });
 });

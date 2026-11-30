@@ -13,7 +13,7 @@ export default [
   },
   ...tseslint.configs.recommended,
   {
-    files: ['apps/backend/src/**/*.ts', 'packages/shared/src/**/*.ts'],
+    files: ['apps/backend/src/core/**/*.ts', 'packages/shared/src/**/*.ts'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
       'no-restricted-imports': [
@@ -35,9 +35,19 @@ export default [
             'react/*',
             'vitest',
             'vitest/*',
+            '../../infrastructure/*',
+            '../../presentation/*',
+            '../infrastructure/*',
+            '../presentation/*',
           ],
         },
       ],
+    },
+  },
+  {
+    files: ['apps/backend/src/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
   {

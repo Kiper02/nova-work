@@ -1,9 +1,9 @@
-import { SESSION_COOKIE_NAME } from '../../../../../packages/shared/src/constants/index.js';
+import { SESSION_COOKIE_NAME } from '../../../../../packages/shared/src/constants/index';
 import type {
   SessionCookieGrant,
   SessionGrant,
   SessionTransportStrategy,
-} from '../../../../../packages/shared/src/contracts/session-transport.strategy.js';
+} from '../../../../../packages/shared/src/contracts/session-transport.strategy';
 
 export class CookieTransport implements SessionTransportStrategy {
   readonly kind = 'COOKIE';

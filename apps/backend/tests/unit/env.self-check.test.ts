@@ -4,7 +4,7 @@ import {
   checkEnvExample,
   parseEnvExample,
   selfCheckEnvExample,
-} from '../../src/Infrastructure/Configuration/EnvironmentSelfCheck.js';
+} from '../../src/infrastructure/config/environment-self-check.js';
 
 const template = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
 
@@ -14,7 +14,7 @@ describe('environment self-check', () => {
 
     expect(result.path).toMatch(/\.env\.example$/);
     expect(result.ok).toBe(true);
-    expect(result.keys).toContain('MINIO_PUBLIC_BUCKET');
+    expect(result.keys).toContain('S3_PUBLIC_BUCKET');
     expect(result.keys).toContain('DEFAULT_LOCALE');
   });
 
@@ -39,12 +39,9 @@ describe('environment self-check', () => {
   it('accepts placeholders but rejects committed secret values', () => {
     expect(checkEnvExample(template).placeholderViolations).toEqual([]);
     const leaked = checkEnvExample(
-      template.replace(
-        'MINIO_ROOT_PASSWORD=change-me-local-only',
-        'MINIO_ROOT_PASSWORD=production-pass',
-      ),
+      template.replace('S3_SECRET_KEY=change-me-local-only', 'S3_SECRET_KEY=production-pass'),
     );
-    expect(leaked.placeholderViolations).toEqual(['MINIO_ROOT_PASSWORD']);
+    expect(leaked.placeholderViolations).toEqual(['S3_SECRET_KEY']);
     expect(leaked.ok).toBe(false);
   });
 

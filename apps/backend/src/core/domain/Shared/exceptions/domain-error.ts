@@ -1,0 +1,8 @@
+import { AppError } from './app-error.js';
+import type { ErrorCode, ErrorContext } from './error-code.js';
+
+export class DomainError extends AppError {
+  constructor(code: ErrorCode, context: ErrorContext = {}) {
+    super(code, 'DOMAIN', context);
+  }
+}

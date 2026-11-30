@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +26,11 @@ function importTargets(content: string, file: string): readonly string[] {
     if (specifier === undefined || !specifier.startsWith('.')) {
       continue;
     }
-    const resolved = resolve(dirname(file), specifier.replace(/\.js$/, '.ts'));
+    const base = resolve(dirname(file), specifier.replace(/\.js$/, ''));
+    const resolved =
+      ['.ts', '.tsx', '/index.ts', '/index.tsx']
+        .map((extension) => `${base}${extension}`)
+        .find((candidate) => existsSync(candidate)) ?? base;
     targets.push(relative(sourceRoot, resolved).replaceAll('\\', '/'));
   }
   return targets;
@@ -60,7 +64,7 @@ describe('web FSD boundaries', () => {
     expect(violations).toEqual([]);
   });
 
-  it('keeps network access inside shared/api and never imports UI frameworks in TSX', () => {
+  it('keeps network access inside shared/api for all presentation layers', () => {
     const violations: string[] = [];
     for (const file of files) {
       const content = readFileSync(file, 'utf8');
@@ -70,14 +74,6 @@ describe('web FSD boundaries', () => {
         /(?<!\.)\bfetch\s*\(|XMLHttpRequest/.test(content)
       ) {
         violations.push(`${relativePath}: direct network call`);
-      }
-      if (file.endsWith('.tsx')) {
-        if (/from ['"](?:react|next|expo|@tanstack\/|react-hook-form)/.test(content)) {
-          violations.push(`${relativePath}: UI framework import`);
-        }
-        if (/(?<![\w$])<[a-z][a-z0-9-]*[\s/>]/.test(content)) {
-          violations.push(`${relativePath}: JSX markup`);
-        }
       }
     }
     expect(violations).toEqual([]);

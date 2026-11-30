@@ -1,46 +1,42 @@
+import * as SecureStore from 'expo-secure-store';
+
 export interface SessionStoragePort {
   get(): string | null;
   set(sessionId: string): void;
   clear(): void;
 }
 
-export interface SecureKeyValueStore {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
-class InMemorySecureStore implements SecureKeyValueStore {
-  private readonly values = new Map<string, string>();
-
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-
-  removeItem(key: string): void {
-    this.values.delete(key);
-  }
-}
-
 export class SecureSessionStorage implements SessionStoragePort {
-  constructor(
-    private readonly store: SecureKeyValueStore = new InMemorySecureStore(),
-    private readonly key: string = 'nova.session.id',
-  ) {}
+  private cached: string | null = null;
+
+  constructor(private readonly key: string = 'nova.session.id') {}
+
+  async hydrate(): Promise<string | null> {
+    try {
+      this.cached = await SecureStore.getItemAsync(this.key);
+    } catch {
+      this.cached = null;
+    }
+    return this.cached;
+  }
 
   get(): string | null {
-    return this.store.getItem(this.key);
+    return this.cached;
   }
 
   set(sessionId: string): void {
-    this.store.setItem(this.key, sessionId);
+    this.cached = sessionId;
+    void SecureStore.setItemAsync(this.key, sessionId).catch(() => undefined);
   }
 
   clear(): void {
-    this.store.removeItem(this.key);
+    this.cached = null;
+    void SecureStore.deleteItemAsync(this.key).catch(() => undefined);
   }
+}
+
+export const sessionStorage = new SecureSessionStorage();
+
+export async function hydrateSessionStorage(): Promise<string | null> {
+  return sessionStorage.hydrate();
 }

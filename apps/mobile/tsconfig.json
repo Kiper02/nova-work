@@ -3,11 +3,15 @@
   "compilerOptions": {
     "lib": ["ES2022", "DOM"],
     "types": ["node"],
-    "jsx": "preserve",
+    "jsx": "react-jsx",
     "noEmit": true,
     "rootDir": "../..",
     "module": "ESNext",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    "paths": {
+      "@shared/*": ["packages/shared/src/*"],
+      "@/*": ["apps/mobile/src/*"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "vitest.config.ts"]
 }

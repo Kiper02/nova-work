@@ -1,71 +1,61 @@
-import type { SessionTransport } from '../../features/sessions/api/revoke-session.js';
-import { listSessions, revokeSession } from '../../features/sessions/api/revoke-session.js';
+import type { PublicSessionDto } from '@shared/dto/session.js';
+import type * as React from 'react';
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { useRevokeSession, useSessions } from '../../features/sessions/api/revoke-session.js';
+import { Card, SecondaryButton, Screen } from '../../shared/ui/primitives.js';
 
-export interface SessionListItem {
-  readonly id: string;
-  readonly deviceType: 'WEB' | 'MOBILE';
-  readonly ip: string;
-  readonly userAgent: string;
-  readonly createdAt: string;
-  readonly lastActivityAt: string;
-  readonly locale: 'EN' | 'RU';
+export interface SessionsScreenProps {
+  readonly onBack: () => void;
 }
 
-export interface SessionsScreenModel {
-  readonly title: string;
-  readonly sessions: readonly SessionListItem[];
-  readonly loading: boolean;
-  readonly error: string | null;
+export function SessionsScreen({ onBack }: SessionsScreenProps): React.JSX.Element {
+  const sessions = useSessions();
+  const revoke = useRevokeSession();
+
+  return (
+    <Screen>
+      <Card title="Active sessions">
+        {sessions.isPending ? (
+          <ActivityIndicator />
+        ) : sessions.isError || sessions.data === undefined ? (
+          <Text>Unable to load sessions.</Text>
+        ) : (
+          <FlatList<PublicSessionDto>
+            data={[...sessions.data]}
+            keyExtractor={(session) => session.id}
+            renderItem={({ item }) => (
+              <View style={styles.row}>
+                <View style={styles.details}>
+                  <Text style={styles.title}>
+                    {item.deviceType} · {item.ip}
+                  </Text>
+                  <Text style={styles.meta} numberOfLines={1}>
+                    {item.userAgent}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Last activity: {new Date(item.lastActivityAt).toLocaleString()}
+                  </Text>
+                </View>
+                <SecondaryButton
+                  label="Revoke"
+                  onPress={() => {
+                    revoke.mutate(item.id);
+                  }}
+                />
+              </View>
+            )}
+            ListEmptyComponent={<Text>No active sessions.</Text>}
+          />
+        )}
+      </Card>
+      <SecondaryButton label="Back" onPress={onBack} />
+    </Screen>
+  );
 }
 
-export function createInitialSessionsScreenModel(): SessionsScreenModel {
-  return {
-    title: 'Active sessions',
-    sessions: [],
-    loading: false,
-    error: null,
-  };
-}
-
-export async function loadSessionsScreenModel(
-  transport: SessionTransport,
-): Promise<SessionsScreenModel> {
-  const response = await listSessions<{ readonly sessions: readonly SessionListItem[] }>(transport);
-  return {
-    title: 'Active sessions',
-    sessions: response.sessions,
-    loading: false,
-    error: null,
-  };
-}
-
-export async function revokeSessionFromScreen(
-  transport: SessionTransport,
-  sessionId: string,
-): Promise<RevokeSessionResultView> {
-  const result = await revokeSession(transport, sessionId);
-  return {
-    revoked: result.revoked,
-    sessionId,
-  };
-}
-
-export interface RevokeSessionResultView {
-  readonly revoked: boolean;
-  readonly sessionId: string;
-}
-
-export function renderSessionsScreen(model: SessionsScreenModel): string {
-  const lines = [model.title];
-  if (model.loading) {
-    lines.push('Loading...');
-    return lines.join('\n');
-  }
-  if (model.error !== null) {
-    lines.push(`Error: ${model.error}`);
-  }
-  for (const session of model.sessions) {
-    lines.push(`${session.id} ${session.deviceType} ${session.ip} ${session.lastActivityAt}`);
-  }
-  return lines.join('\n');
-}
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  details: { flex: 1 },
+  title: { fontSize: 14, fontWeight: '600', color: '#0f172a' },
+  meta: { fontSize: 12, color: '#64748b' },
+});

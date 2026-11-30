@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
+import { loadConfiguration } from '../../src/infrastructure/config/configuration.js';
 import {
   createBucketAdmin,
   ensureBuckets,
-  InMemoryBucketAdmin,
-  S3BucketAdmin,
-  type BucketAdminPort,
-} from '../../src/Infrastructure/Storage/EnsureBuckets.js';
-import { TestAppFactory } from '../support/test-app.factory.js';
+} from '../../src/infrastructure/adapters/storage/ensure-buckets.js';
+import { InMemoryBucketAdmin } from '../../src/infrastructure/adapters/storage/in-memory-bucket-admin.js';
+import { S3BucketAdmin } from '../../src/infrastructure/adapters/storage/s3-bucket-admin.js';
+import type { BucketAdminPort } from '../../src/infrastructure/adapters/storage/ensure-buckets.types.js';
+import { createTestApp } from '../support/test-app.factory.js';
 
 const compose = readFileSync(new URL('../../../../docker-compose.yml', import.meta.url), 'utf8');
 
@@ -48,34 +48,32 @@ describe('local environment integration', () => {
       expect(serviceBlock(service)).toContain('healthcheck:');
     }
     expect(serviceBlock('minio-init')).toContain('service_healthy');
+    expect(serviceBlock('minio')).toContain('context: ./docker/minio');
+    expect(serviceBlock('minio-init')).toContain('context: ./docker/minio-client');
   });
 
   it('creates both configured buckets without manual setup', () => {
     const minioInit = serviceBlock('minio-init');
-    expect(minioInit).toContain('${MINIO_PUBLIC_BUCKET}');
-    expect(minioInit).toContain('${MINIO_PRIVATE_BUCKET}');
+    expect(minioInit).toContain('${S3_PUBLIC_BUCKET}');
+    expect(minioInit).toContain('${S3_PRIVATE_BUCKET}');
     expect(minioInit).toContain('mc mb --ignore-existing');
 
     const config = loadConfiguration();
-    expect(config.MINIO_PUBLIC_BUCKET.length).toBeGreaterThan(0);
-    expect(config.MINIO_PRIVATE_BUCKET.length).toBeGreaterThan(0);
-    expect(config.MINIO_PUBLIC_BUCKET).not.toBe(config.MINIO_PRIVATE_BUCKET);
+    expect(config.S3_PUBLIC_BUCKET.length).toBeGreaterThan(0);
+    expect(config.S3_PRIVATE_BUCKET.length).toBeGreaterThan(0);
+    expect(config.S3_PUBLIC_BUCKET).not.toBe(config.S3_PRIVATE_BUCKET);
     expect(createBucketAdmin(config)).toBeInstanceOf(S3BucketAdmin);
   });
 
   it('exposes a backend health route and keeps it compatible with compose', async () => {
-    const app = await TestAppFactory.create();
-    const handler = app.routes.match('GET', '/health');
-    expect(handler).not.toBeNull();
-    const result = await handler?.({
-      method: 'GET',
-      url: '/health',
-      headers: {},
-      cookies: {},
-      body: undefined,
-    });
-    expect(result?.status).toBe(200);
-    expect(result?.body).toMatchObject({ status: 'ok' });
+    const app = await createTestApp();
+    try {
+      const response = await app.request('/health');
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ status: 'ok' });
+    } finally {
+      await app.close();
+    }
     if (serviceBlock('backend').length > 0) {
       expect(serviceBlock('backend')).toContain('healthcheck:');
     }

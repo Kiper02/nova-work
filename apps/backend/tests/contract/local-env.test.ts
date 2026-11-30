@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import { envSchema } from '../../src/Infrastructure/Configuration/EnvironmentSchema.js';
+import { loadConfiguration } from '../../src/infrastructure/config/configuration.js';
+import { envSchema } from '../../src/infrastructure/config/environment.schema.js';
 import {
   checkEnvExample,
   parseEnvExample,
-} from '../../src/Infrastructure/Configuration/EnvironmentSelfCheck.js';
+} from '../../src/infrastructure/config/environment-self-check.js';
 
 const template = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
 
@@ -28,9 +28,9 @@ describe('local environment configuration contract', () => {
 
     expect(config.POSTGRES_HOST).toBe('localhost');
     expect(config.REDIS_URL).toBe('redis://localhost:6379');
-    expect(config.MINIO_PUBLIC_BUCKET).toBe('nova-public');
-    expect(config.MINIO_PRIVATE_BUCKET).toBe('nova-private');
-    expect(config.MINIO_PUBLIC_BUCKET).not.toBe(config.MINIO_PRIVATE_BUCKET);
+    expect(config.S3_PUBLIC_BUCKET).toBe('nova-public');
+    expect(config.S3_PRIVATE_BUCKET).toBe('nova-private');
+    expect(config.S3_PUBLIC_BUCKET).not.toBe(config.S3_PRIVATE_BUCKET);
     expect(config.DEFAULT_LOCALE).toBe('EN');
     expect(config.APP_PORT).toBeGreaterThan(0);
   });

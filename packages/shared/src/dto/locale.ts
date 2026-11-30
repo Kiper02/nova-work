@@ -1,4 +1,4 @@
-import type { Locale } from '../constants/index.js';
+import type { Locale } from '../constants/index';
 
 export type LocaleDto = Locale;
 

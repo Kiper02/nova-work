@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { ERROR_CODES } from '../../src/Core/Domain/Shared/Enums/ErrorCode.js';
+import { ERROR_CODES } from '../../src/core/domain/Shared/exceptions/error-code.js';
 import {
   LocalizationService,
   interpolate,
-  type LocalizationWarning,
-} from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import { enDictionary } from '../../src/Presentation/Locales/en.js';
-import { ruDictionary } from '../../src/Presentation/Locales/ru.js';
-import type { LogEvent } from '../../src/Core/Domain/Shared/Events/LogEvent.js';
-import type { LoggerPort } from '../../src/Core/Ports/LoggerPort.js';
+} from '../../src/presentation/locales/localization.service.js';
+import type { LocalizationWarning } from '../../src/presentation/locales/localization.service.types.js';
+import { enDictionary } from '../../src/presentation/locales/en.js';
+import { ruDictionary } from '../../src/presentation/locales/ru.js';
+import type { LogEvent } from '../../src/core/domain/Shared/events/log-event.js';
+import type { LoggerPort } from '../../src/core/ports/logger-port.port.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
 import {
   changeLocaleRequestSchema,
   localeInputSchema,
@@ -71,11 +72,13 @@ describe('localization dictionaries', () => {
   it('falls back with a warning when a dictionary entry is missing', () => {
     const warnings: LocalizationWarning[] = [];
     const events: LogEvent[] = [];
-    const logger: LoggerPort = {
-      log: (event) => {
+    const logger: LoggerPort = new LoggerService();
+    logger.subscribe({
+      name: 'test-capture',
+      onLog: (event) => {
         events.push(event);
       },
-    };
+    });
     const service = new LocalizationService({
       defaultLocale: 'EN',
       onWarning: (warning) => {

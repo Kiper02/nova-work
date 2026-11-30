@@ -1,41 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { AppModule } from '../../src/app.module.js';
-import { loadConfiguration } from '../../src/Infrastructure/Configuration/Configuration.js';
-import { ApplicationError } from '../../src/Core/Domain/Shared/Exceptions/ApplicationError.js';
-import {
-  GlobalExceptionFilter,
-  type ErrorTrackerPort,
-  type ExceptionTrackerDetails,
-} from '../../src/Presentation/Http/Filters/GlobalExceptionFilter.js';
-import { LocaleResolverService } from '../../src/Presentation/Http/Filters/LocaleResolver.js';
-import { LocalizationService } from '../../src/Presentation/Http/Filters/LocalizationService.js';
-import type { DomainEvent } from '../../src/Core/Domain/Shared/Events/DomainEvent.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import { RouteRegistry } from '../../src/Presentation/Http/RouteRegistry.js';
-import type { LogEvent } from '../../src/Core/Domain/Shared/Events/LogEvent.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import type { LoggerPort } from '../../src/Core/Ports/LoggerPort.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import type { AppContext } from '../../src/Modules/AppContext.js';
-import { createSession } from '../../src/Core/Domain/Session/Entities/Session.js';
-import { RedisLikeSessionStore } from '../../src/Infrastructure/Session/RedisSessionStore.js';
-import { ChangeLocaleUseCase } from '../../src/Core/UseCases/User/ChangeLocaleUseCase.js';
-import { createUser } from '../../src/Core/Domain/User/Entities/User.js';
-import { TypeOrmLikeUserRepository } from '../../src/Infrastructure/Persistence/Repositories/UserRepository.js';
-import {
-  USERS_LOCALE_PATH,
-  UsersController,
-} from '../../src/Presentation/Http/Controllers/UsersController.js';
-
-function captureLogger(events: LogEvent[]): LoggerPort {
-  return {
-    log: (event) => {
-      events.push(event);
-    },
-  };
-}
+import { ApplicationError } from '../../src/core/domain/Shared/exceptions/application-error.js';
+import { GlobalExceptionFilter } from '../../src/presentation/http/filters/all-exceptions.filter.js';
+import type {
+  ErrorTrackerPort,
+  ExceptionTrackerDetails,
+} from '../../src/presentation/http/filters/all-exceptions.filter.types.js';
+import { LocaleResolverService } from '../../src/presentation/http/filters/locale.resolver.js';
+import { LocalizationService } from '../../src/presentation/locales/localization.service.js';
+import type { DomainEvent } from '../../src/core/domain/Shared/events/domain-event.js';
+import { PostCommitDispatcher } from '../../src/infrastructure/adapters/database/dispatchers/post-commit-dispatcher.js';
+import type { LogEvent } from '../../src/core/domain/Shared/events/log-event.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
+import type { LoggerPort } from '../../src/core/ports/logger-port.port.js';
+import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/infrastructure/adapters/database/unit-of-work/type-orm-like-unit-of-work.adapter.js';
+import { ChangeLocaleUseCase } from '../../src/core/use-cases/user/change-locale.use-case.js';
+import { UserEntityService } from '../../src/core/domain/User/entities/user.entity.service.js';
+import { TypeOrmLikeUserRepository } from '../../src/infrastructure/adapters/database/repositories/user.repository.js';
+import { createTestApp } from '../support/test-app.factory.js';
 
 const RU_INVALID_CREDENTIALS = 'Неверный адрес электронной почты или пароль.';
+
+function captureLogger(events: LogEvent[]): LoggerPort {
+  const logger = new LoggerService();
+  logger.subscribe({
+    name: 'test-capture',
+    onLog: (event) => {
+      events.push(event);
+    },
+  });
+  return logger;
+}
+
+function objectOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('expected object response');
+  }
+  return value as Record<string, unknown>;
+}
 
 describe('localized error contract', () => {
   it('resolves profile, session, header and default locale in that order', () => {
@@ -145,23 +146,23 @@ describe('localized error contract', () => {
     expect(tracked).toHaveLength(1);
   });
 
-  it('registers localization and error providers on the application module', () => {
-    const events: LogEvent[] = [];
-    const app = new AppModule({
-      defaultLocale: 'RU',
-      logger: captureLogger(events),
-      tracker: { capture: () => undefined },
-    });
-
-    expect(
-      app.providers.localization.translate('AUTH.INVALID_CREDENTIALS', undefined).message,
-    ).toBe(RU_INVALID_CREDENTIALS);
-    expect(
-      app.providers.exceptionFilter.handle(new ApplicationError('AUTH.INVALID_CREDENTIALS'), {
-        headers: {},
-      }).body.message,
-    ).toBe(RU_INVALID_CREDENTIALS);
-    expect(events).toEqual([]);
+  it('returns a localized error envelope from the HTTP app', async () => {
+    const app = await createTestApp({ DEFAULT_LOCALE: 'RU' });
+    try {
+      const response = await app.request('/api/v1/auth/login', {
+        method: 'POST',
+        body: { email: 'missing@example.com', password: 'short', clientType: 'MOBILE' },
+        headers: { 'accept-language': 'ru-RU', 'x-correlation-id': 'corr-http-locale' },
+      });
+      expect(response.status).toBe(401);
+      expect(objectOf(response.body)).toMatchObject({
+        code: 'AUTH.INVALID_CREDENTIALS',
+        message: RU_INVALID_CREDENTIALS,
+        correlationId: 'corr-http-locale',
+      });
+    } finally {
+      await app.close();
+    }
   });
 });
 
@@ -169,7 +170,7 @@ describe('profile locale change', () => {
   it('persists through the unit of work and dispatches a post-commit event', async () => {
     const users = new TypeOrmLikeUserRepository();
     users.save(
-      createUser({
+      UserEntityService.createUser({
         id: 'user-locale-1',
         email: 'User@Example.com',
         passwordHash: 'one-way-hash',
@@ -208,71 +209,49 @@ describe('profile locale change', () => {
     await expect(useCase.execute({ userId: 'missing-user', locale: 'RU' })).rejects.toThrow();
   });
 
-  it('exposes a protected profile locale endpoint', async () => {
-    const users = new TypeOrmLikeUserRepository();
-    users.save(
-      createUser({
-        id: 'user-locale-2',
-        email: 'locale2@example.com',
-        passwordHash: 'one-way-hash',
-        locale: 'EN',
-      }),
-    );
-    const sessionStore = new RedisLikeSessionStore();
-    await sessionStore.save(
-      createSession({
-        sessionId: 'session-locale-2',
-        userId: 'user-locale-2',
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-        locale: 'EN',
-        device: {
-          ip: '127.0.0.1',
-          userAgent: 'test',
+  it('exposes a protected profile locale endpoint through HTTP', async () => {
+    const app = await createTestApp();
+    try {
+      const registered = await app.request('/api/v1/auth/register', {
+        method: 'POST',
+        body: { email: 'locale2@example.com', password: 'correct-horse-battery' },
+      });
+      expect(registered.status).toBe(201);
+      const login = await app.request('/api/v1/auth/login', {
+        method: 'POST',
+        body: {
+          email: 'locale2@example.com',
+          password: 'correct-horse-battery',
           clientType: 'MOBILE',
-          locale: 'EN',
         },
-      }),
-    );
-    const context: AppContext = {
-      config: loadConfiguration(),
-      routes: new RouteRegistry(),
-      logger: new LoggerService(),
-      localization: new LocalizationService(),
-      dispatcher: new PostCommitDispatcher(),
-      unitOfWork: new TypeOrmLikeUnitOfWorkAdapter(),
-      sessionStore,
-    };
-    const useCase = new ChangeLocaleUseCase(users, context.unitOfWork);
-    const controller = new UsersController({ context, changeLocale: useCase });
+      });
+      expect(login.status).toBe(200);
+      const sessionId = String(objectOf(objectOf(login.body).session).id);
+      const path = '/api/v1/users/me/locale';
 
-    const result = await controller.changeProfileLocale({
-      method: 'PATCH',
-      url: USERS_LOCALE_PATH,
-      headers: { 'x-session-id': 'session-locale-2', 'x-correlation-id': 'correlation-endpoint' },
-      cookies: {},
-      body: { locale: 'ru' },
-    });
-
-    expect(USERS_LOCALE_PATH).toBe('/api/v1/users/me/locale');
-    expect(result.status).toBe(200);
-    expect(result.body).toMatchObject({ id: 'user-locale-2', locale: 'RU' });
-    await expect(
-      controller.changeProfileLocale({
+      const unauthenticated = await app.request(path, {
         method: 'PATCH',
-        url: USERS_LOCALE_PATH,
-        headers: {},
-        cookies: {},
         body: { locale: 'RU' },
-      }),
-    ).rejects.toThrow();
-    await expect(
-      controller.changeProfileLocale({
+      });
+      expect(unauthenticated.status).toBe(401);
+
+      const changed = await app.request(path, {
         method: 'PATCH',
-        url: USERS_LOCALE_PATH,
-        headers: { 'x-session-id': 'session-locale-2' },
-        cookies: {},
+        body: { locale: 'ru' },
+        headers: { 'x-session-id': sessionId, 'x-correlation-id': 'correlation-endpoint' },
+      });
+      expect(changed.status).toBe(200);
+      expect(objectOf(changed.body)).toMatchObject({ locale: 'RU' });
+
+      const invalid = await app.request(path, {
+        method: 'PATCH',
         body: { locale: 'DE' },
-      }),
-    ).rejects.toThrow();
+        headers: { 'x-session-id': sessionId },
+      });
+      expect(invalid.status).toBe(422);
+      expect(objectOf(invalid.body).code).toBe('SYSTEM.VALIDATION_FAILED');
+    } finally {
+      await app.close();
+    }
   });
 });

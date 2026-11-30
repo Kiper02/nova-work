@@ -1,26 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { DomainEvent } from '../../src/Core/Domain/Shared/Events/DomainEvent.js';
-import { PostCommitDispatcher } from '../../src/Infrastructure/Persistence/PostCommitDispatcher.js';
-import type { LogEvent } from '../../src/Core/Domain/Shared/Events/LogEvent.js';
-import { LoggerService } from '../../src/Infrastructure/Logging/LoggerService.js';
-import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/Infrastructure/Persistence/UnitOfWork/TypeOrmUnitOfWork.js';
-import type { BeneficiarySubjectType } from '../../src/Core/Domain/PaymentDeal/Enums/PaymentStatus.js';
-import {
-  transitionBeneficiary,
-  type Beneficiary,
-} from '../../src/Core/Domain/Beneficiary/Entities/Beneficiary.js';
-import { BeneficiaryVerificationStatuses } from '../../src/Core/Domain/PaymentDeal/Enums/PaymentStatus.js';
-import { TypeOrmLikeBeneficiaryRepository } from '../../src/Infrastructure/Persistence/Repositories/BeneficiaryRepository.js';
-import { InMemoryPaymentRepository } from '../../src/Infrastructure/Persistence/Repositories/InMemoryPaymentRepository.js';
-import { MockPaymentGatewayAdapter } from '../../src/Infrastructure/Gateways/MockPaymentGatewayAdapter.js';
-import { PaymentIdempotencyService } from '../../src/Core/Domain/PaymentDeal/Services/PaymentIdempotencyService.js';
-import { RegisterBeneficiaryUseCase } from '../../src/Core/UseCases/Beneficiary/RegisterBeneficiaryUseCase.js';
-import { CreateDealUseCase } from '../../src/Core/UseCases/PaymentDeal/CreateDealUseCase.js';
-import { HoldDealUseCase } from '../../src/Core/UseCases/PaymentDeal/HoldDealUseCase.js';
-import { SplitDealUseCase } from '../../src/Core/UseCases/PaymentDeal/SplitDealUseCase.js';
-import { PayoutDealUseCase } from '../../src/Core/UseCases/PaymentDeal/PayoutDealUseCase.js';
-import { GetDealStatusUseCase } from '../../src/Core/UseCases/PaymentDeal/GetDealStatusUseCase.js';
+import type { DomainEvent } from '../../src/core/domain/Shared/events/domain-event.js';
+import { PostCommitDispatcher } from '../../src/infrastructure/adapters/database/dispatchers/post-commit-dispatcher.js';
+import type { LogEvent } from '../../src/core/domain/Shared/events/log-event.js';
+import { LoggerService } from '../../src/infrastructure/adapters/logging/logger.service.js';
+import { TypeOrmLikeUnitOfWorkAdapter } from '../../src/infrastructure/adapters/database/unit-of-work/type-orm-like-unit-of-work.adapter.js';
+import type { BeneficiarySubjectType } from '../../src/core/domain/Payment/enums/payment-status.js';
+import { BeneficiaryEntityService } from '../../src/core/domain/Payment/entities/beneficiary.entity.service.js';
+import type { Beneficiary } from '../../src/core/domain/Payment/entities/beneficiary.entity.js';
+import { BeneficiaryVerificationStatuses } from '../../src/core/domain/Payment/enums/payment-status.js';
+import { TypeOrmLikeBeneficiaryRepository } from '../../src/infrastructure/adapters/database/repositories/beneficiary.repository.js';
+import { InMemoryPaymentRepository } from '../../src/infrastructure/adapters/database/repositories/in-memory-payment.repository.js';
+import { MockPaymentGatewayAdapter } from '../../src/infrastructure/adapters/payment/payment-gateway.adapter.js';
+import { PaymentIdempotencyService } from '../../src/core/domain/Payment/services/payment-idempotency.js';
+import { RegisterBeneficiaryUseCase } from '../../src/core/use-cases/payment/register-beneficiary.use-case.js';
+import { CreateDealUseCase } from '../../src/core/use-cases/payment/create-deal.use-case.js';
+import { HoldDealUseCase } from '../../src/core/use-cases/payment/hold-deal.use-case.js';
+import { SplitDealUseCase } from '../../src/core/use-cases/payment/split-deal.use-case.js';
+import { PayoutDealUseCase } from '../../src/core/use-cases/payment/payout-deal.use-case.js';
+import { GetDealStatusUseCase } from '../../src/core/use-cases/payment/get-deal.use-case.js';
 
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FIXED_TIME = '2026-11-28T12:00:00.000Z';
@@ -81,7 +79,7 @@ async function seedVerifiedBeneficiary(
     providerExternalId,
     correlationId: 'correlation-1',
   });
-  const verified = transitionBeneficiary(beneficiary, BeneficiaryVerificationStatuses.VERIFIED);
+  const verified = BeneficiaryEntityService.transitionBeneficiary(beneficiary, BeneficiaryVerificationStatuses.VERIFIED);
   await harness.unitOfWork.run((context) => harness.registry.save(context, verified));
   return verified;
 }
@@ -164,7 +162,7 @@ describe('payment use cases', () => {
       payload: { body: null },
     });
     expect(paid.status).toBe('PAID');
-    const finalView = await harness.status.execute(USER_ID, deal.id);
+    const finalView = await harness.status.execute({ userId: USER_ID, dealId: deal.id });
     expect(finalView.deal.status).toBe('PAID');
     expect(finalView.splits[0]?.status).toBe('PAID');
 

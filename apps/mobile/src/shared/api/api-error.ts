@@ -1,5 +1,5 @@
-import type { ErrorContextDto } from '../../../../../packages/shared/src/dto/common.js';
-import { isApiErrorEnvelope } from '../../../../../packages/shared/src/errors/api-error.js';
+import type { ErrorContextDto } from '@shared/dto/common.js';
+import { ApiErrorEnvelopeSchema } from '@shared/errors/api-error.js';
 
 export interface ApiErrorInput {
   readonly code: string;
@@ -28,13 +28,14 @@ export class ApiError extends Error {
 }
 
 export function mapApiError(payload: unknown, status: number): ApiError {
-  if (isApiErrorEnvelope(payload)) {
+  const envelope = ApiErrorEnvelopeSchema.safeParse(payload);
+  if (envelope.success) {
     return new ApiError({
-      code: payload.code,
-      message: payload.message,
+      code: envelope.data.code,
+      message: envelope.data.message,
       status,
-      correlationId: payload.correlationId,
-      ...(payload.context !== undefined ? { context: payload.context } : {}),
+      correlationId: envelope.data.correlationId,
+      ...(envelope.data.context === undefined ? {} : { context: envelope.data.context }),
     });
   }
   return new ApiError({
@@ -45,12 +46,23 @@ export function mapApiError(payload: unknown, status: number): ApiError {
   });
 }
 
-export function isSessionExpired(error: ApiError): boolean {
-  return error.code === 'AUTH.SESSION_EXPIRED' || error.status === 401;
+export function apiErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+  if (typeof error === 'object' && error !== null) {
+    const message = Reflect.get(error, 'message');
+    if (typeof message === 'string' && message.length > 0) {
+      return message;
+    }
+  }
+  return 'An unexpected error occurred. Please try again later.';
 }
 
-export function alertMessage(error: ApiError): string {
-  return error.message;
+export function isSessionExpired(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.code === 'AUTH.SESSION_EXPIRED' || error.status === 401)
+  );
 }
 
 export type SessionExpiredListener = () => void;

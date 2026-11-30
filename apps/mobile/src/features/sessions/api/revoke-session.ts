@@ -1,30 +1,27 @@
-export interface SessionTransport {
-  request<T>(
-    path: string,
-    init?: {
-      readonly method?: string;
-      readonly headers?: Readonly<Record<string, string>>;
-      readonly body?: unknown;
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { sessionApi } from '../../../entities/session/api/session-api.js';
+import { showApiError } from '../../../shared/api/show-api-error.js';
+import { invalidateAfterMutation } from '../../../shared/query/invalidation.js';
+import { queryKeys } from '../../../shared/query/query-key.factory.js';
+
+const CURRENT_USER = 'current';
+
+export function useSessions() {
+  return useQuery({
+    queryKey: queryKeys.userSessions(CURRENT_USER),
+    queryFn: () => sessionApi.list(),
+  });
+}
+
+export function useRevokeSession() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => sessionApi.revoke(sessionId),
+    onSuccess: async () => {
+      await invalidateAfterMutation(client, 'session-revoked', CURRENT_USER);
     },
-  ): Promise<T>;
-}
-
-export interface RevokeSessionResult {
-  readonly revoked: boolean;
-}
-
-export async function revokeSession(
-  transport: SessionTransport,
-  sessionId: string,
-): Promise<RevokeSessionResult> {
-  return transport.request<RevokeSessionResult>(
-    `/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: 'DELETE',
-    },
-  );
-}
-
-export async function listSessions<T>(transport: SessionTransport): Promise<T> {
-  return transport.request<T>('/api/v1/auth/sessions', { method: 'GET' });
+    onError: showApiError,
+  });
 }

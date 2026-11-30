@@ -1,13 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import type { SessionTransportStrategy } from '@shared/contracts/session-transport.strategy.js';
 import { SHARED_ERROR_CODES, isApiErrorEnvelope, type ApiErrorEnvelope } from '@shared/index.js';
 import { SUPPORTED_LOCALES } from '@shared/constants/index.js';
+import { describe, expect, it } from 'vitest';
 import { isAuthUser, mapAuthUserDto } from '../../src/entities/user/mapper.js';
-import { ClientApiError, TypedHttpClient } from '../../src/shared/api/typed-request.js';
+import { ApiError } from '../../src/shared/api/api-error.js';
+import { HttpClient } from '../../src/shared/api/http-client.js';
 
 const envelope: ApiErrorEnvelope = {
   code: 'AUTH.SESSION_EXPIRED',
   message: 'Сессия истекла. Войдите снова.',
   correlationId: 'correlation-1',
+};
+
+const transport: SessionTransportStrategy = {
+  kind: 'HEADER',
+  readSessionId: () => null,
+  issue: (sessionId: string) => ({ transport: 'HEADER', sessionId }),
 };
 
 describe('mobile shared auth DTO contract', () => {
@@ -27,9 +35,10 @@ describe('mobile shared auth DTO contract', () => {
   it('validates the shared error envelope and reuses its server message', async () => {
     expect(isApiErrorEnvelope(envelope)).toBe(true);
     expect(SHARED_ERROR_CODES).toContain(envelope.code);
-    const http = new TypedHttpClient({
-      baseUrl: '/api/v1',
-      executor: async () =>
+    const http = new HttpClient({
+      baseUrl: 'http://localhost:3001/api/v1',
+      transport,
+      fetch: async () =>
         new Response(JSON.stringify(envelope), {
           status: 401,
           headers: { 'content-type': 'application/json' },
@@ -37,9 +46,9 @@ describe('mobile shared auth DTO contract', () => {
     });
     try {
       await http.get('/auth/me');
-      throw new Error('Expected ClientApiError');
+      throw new Error('Expected ApiError');
     } catch (error) {
-      expect(error).toBeInstanceOf(ClientApiError);
+      expect(error).toBeInstanceOf(ApiError);
       expect(error).toMatchObject({
         code: envelope.code,
         message: envelope.message,
